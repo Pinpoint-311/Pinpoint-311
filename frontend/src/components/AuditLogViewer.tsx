@@ -169,10 +169,19 @@ function upgradeWhat(d: Details): string {
 /** The fallback, and the expanded view: every detail as a readable
  * "key: value" pair instead of raw JSON. Values are shallow — an array joins,
  * a nested object stringifies — because the payloads are written flat. */
+/** "Name: Potholes → Pothole" lines the backstop writes for an edited item. */
+export const changeLines = (details: unknown): string[] => {
+    const c = (details && typeof details === 'object') ? (details as Details).changes : null;
+    return Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string') : [];
+};
+
+// Shown as their own list (changes) or folded into the sentence (target).
+const OWN_ROWS = new Set(['changes', 'target']);
+
 const detailEntries = (details: unknown): Array<[string, string]> => {
     if (!details || typeof details !== 'object') return [];
     return Object.entries(details as Details)
-        .filter(([, v]) => v !== null && v !== undefined && v !== '')
+        .filter(([k, v]) => !OWN_ROWS.has(k) && v !== null && v !== undefined && v !== '')
         .map(([k, v]) => [
             humanize(k),
             Array.isArray(v) ? v.join(', ')
@@ -679,7 +688,8 @@ export default function AuditLogViewer() {
                                         {logs.map((log) => {
                                             const sentence = describeEvent(log.event_type, log.details);
                                             const entries = detailEntries(log.details);
-                                            const expandable = entries.length > 0 || !!log.user_agent;
+                                            const changes = changeLines(log.details);
+                                            const expandable = entries.length > 0 || changes.length > 3 || !!log.user_agent;
                                             const expanded = expandedId === log.id;
                                             return (
                                                 <Fragment key={log.id}>
@@ -708,7 +718,17 @@ export default function AuditLogViewer() {
                                                             <div className="flex items-start gap-2">
                                                                 <div className="min-w-0">
                                                                     {sentence && (
-                                                                        <span className="text-white/70">{sentence}</span>
+                                                                        <span className="text-white/80">{sentence}</span>
+                                                                    )}
+                                                                    {changes.length > 0 && (
+                                                                        <ul className="mt-1 space-y-0.5 text-xs text-white/60">
+                                                                            {changes.slice(0, 3).map(c => (
+                                                                                <li key={c} className="flex gap-1.5"><span aria-hidden="true">·</span><span>{c}</span></li>
+                                                                            ))}
+                                                                            {changes.length > 3 && !expanded && (
+                                                                                <li className="text-white/40">+{changes.length - 3} more</li>
+                                                                            )}
+                                                                        </ul>
                                                                     )}
                                                                     {log.failure_reason && (
                                                                         <div className="text-red-400">{log.failure_reason}</div>
@@ -750,6 +770,14 @@ export default function AuditLogViewer() {
                                                     {expanded && (
                                                         <tr key={`${log.id}-details`} className="bg-white/5">
                                                             <td colSpan={5} className="px-6 py-4" id={`audit-detail-${log.id}`}>
+                                                                {changes.length > 3 && (
+                                                                    <div className="mb-3">
+                                                                        <p className="text-xs font-medium text-white/50 mb-1">What changed</p>
+                                                                        <ul className="space-y-0.5 text-sm text-white/80">
+                                                                            {changes.map(c => <li key={c}>{c}</li>)}
+                                                                        </ul>
+                                                                    </div>
+                                                                )}
                                                                 <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-sm">
                                                                     {entries.map(([k, v]) => (
                                                                         <div key={k} className="flex gap-2">

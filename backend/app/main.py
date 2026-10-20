@@ -153,6 +153,21 @@ class AdminActionAuditMiddleware(BaseHTTPMiddleware):
         from app.services.admin_audit import begin_request, was_recorded
 
         token = begin_request()
+
+        # Which item this changes, and how it looked before. Read from the
+        # database, never from the request body (see audit_changes).
+        target = before = None
+        try:
+            from app.services import audit_changes
+            target = audit_changes.match(request.method, request.url.path)
+            if target and target.op in ("update", "delete"):
+                from app.db.session import SessionLocal
+                async with SessionLocal() as db:
+                    before = await audit_changes.snapshot(db, target.entity, target.item_id)
+        except Exception as exc:  # noqa: BLE001 -- describing must never block the change
+            logging.getLogger(__name__).warning("[Audit] could not snapshot %s: %s", request.url.path, exc)
+            target = before = None
+
         try:
             response = await call_next(request)
         finally:
@@ -179,6 +194,33 @@ class AdminActionAuditMiddleware(BaseHTTPMiddleware):
             from app.db.session import SessionLocal
             from app.services.audit_service import AuditService
 
+            changes = []
+            target_info = None
+            if target is not None:
+                try:
+                    item_id = target.item_id
+                    if target.op == "create":
+                        # The new item's id is in the response; nothing else of
+                        # it is read. Re-wrapped so the client still gets it.
+                        from starlette.responses import Response as _Resp
+                        body = b"".join([chunk async for chunk in response.body_iterator])
+                        response = _Resp(content=body, status_code=response.status_code,
+                                         headers=dict(response.headers), media_type=response.media_type)
+                        item_id = audit_changes.created_id(body)
+                    async with SessionLocal() as db:
+                        after = None if target.op == "delete" else \
+                            await audit_changes.snapshot(db, target.entity, item_id)
+                    name = (after or before or {}).get("__name")
+                    action = audit_changes.headline(target, name)
+                    changes = audit_changes.describe_changes(target.entity, before, after)
+                    if target.op == "update" and not changes:
+                        action += " (no changes)"
+                    target_info = {"type": target.entity.kind,
+                                   "id": (after or before or {}).get("__id") or item_id,
+                                   "name": name}
+                except Exception as exc:  # noqa: BLE001
+                    logging.getLogger(__name__).warning("[Audit] could not describe %s: %s", path, exc)
+
             async with SessionLocal() as db:
                 await AuditService.log_event(
                     db,
@@ -192,6 +234,8 @@ class AdminActionAuditMiddleware(BaseHTTPMiddleware):
                     user_agent=(request.headers.get("User-Agent") or "")[:500] or None,
                     details={
                         "action": action,
+                        **({"changes": changes} if changes else {}),
+                        **({"target": target_info} if target_info else {}),
                         "method": request.method.upper(),
                         # The path only. Query strings and bodies carry the
                         # values being set, and this table is exported.

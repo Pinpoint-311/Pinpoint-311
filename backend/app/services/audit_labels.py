@@ -43,6 +43,12 @@ SKIP_PREFIXES = (
     "/api/research/",          # read-only analysis with its own access log
     "/api/telemetry",          # machine polling
     "/api/client-errors",      # browser crash reports, sent unattended
+    # Seeds the placeholder credential rows each time the setup page opens:
+    # 141 rows of "Added or updated: /api/system/secrets/sync" on the pilot,
+    # none of them a change anyone made.
+    "/api/system/secrets/sync",
+    # A resident-facing answer ("how easy was reporting?"), not staff work.
+    "/api/feedback/platform",
 )
 
 # A POST that changes nothing. These are reads that happen to need a body, or
@@ -52,6 +58,9 @@ NO_CHANGE_SEGMENTS = (
     "/test", "/verify", "/check", "/health", "/preview", "/refresh",
     "/validate", "/geocode", "/search", "/reverse", "/analyze", "/summarize",
     "/recheck", "/ping", "/diagnose",
+    # Hyphenated checks: /api/road-check and /api/roads/config-check look a
+    # road up for the person typing; nothing is saved.
+    "-check",
 )
 
 # Path fragment -> what the thing is called. Longest match wins, so
@@ -129,6 +138,24 @@ _ALWAYS = (
 )
 
 
+# Actions whose path names nothing a clerk would recognise. Exact method and
+# path; checked after the skip rules, before the generic subject + verb.
+_NAMED = {
+    ("POST", "/api/system/secrets/store"): "Chose where the town's credentials are kept",
+    ("POST", "/api/setup/backup-key"): "Saved the backup encryption key",
+    ("POST", "/api/gis/township-boundary"): "Changed the town boundary",
+    ("PUT", "/api/gis/township-boundary"): "Changed the town boundary",
+    ("DELETE", "/api/gis/township-boundary"): "Removed the town boundary",
+    ("POST", "/api/roads/seed"): "Loaded the town's road list",
+    ("PUT", "/api/system/capabilities"): "Turned optional services on or off",
+    ("POST", "/api/system/capabilities"): "Turned optional services on or off",
+    ("POST", "/api/system/setup/state"): "Updated the setup checklist",
+    ("PUT", "/api/system/setup/state"): "Updated the setup checklist",
+    ("POST", "/api/system/analytics-chat"): "Asked the analytics assistant a question",
+    ("PUT", "/api/services/reorder"): "Reordered the service categories",
+}
+
+
 def _exception_for(method: str, path: str) -> Optional[str]:
     for wanted, pattern, label in _ALWAYS:
         if method.upper() == wanted and pattern.match(path):
@@ -166,6 +193,10 @@ def describe_action(method: str, path: str) -> Optional[str]:
     method = method.upper()
     path = (path or "").rstrip("/") or "/"
     named = _exception_for(method, path)
+    if named:
+        return named
+
+    named = _NAMED.get((method, path))
     if named:
         return named
 
