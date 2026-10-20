@@ -335,7 +335,7 @@ export default function ResidentPortal() {
     // Update title based on current state (but DON'T update hash here - that causes loops)
     useEffect(() => {
         if (showTrackingView) {
-            updateTitle('Track My Requests');
+            updateTitle('Track Requests');
         } else if (step === 'categories') {
             updateTitle('Report an Issue');
         } else if (step === 'form' && selectedService) {
@@ -1276,7 +1276,7 @@ export default function ResidentPortal() {
                                         className="px-8 py-4"
                                     >
                                         <ClipboardList className="w-5 h-5 mr-2" />
-                                        {"Track My Requests"}
+                                        {"Track Requests"}
                                     </Button>
                                 </motion.div>
                             </motion.div>
