@@ -422,3 +422,36 @@ async def test_concurrent_writers_do_not_fork_the_chain_on_postgres():
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: models.Base.metadata.drop_all(c, tables=TABLES[::-1]))
         await engine.dispose()
+
+
+# --------------------------------------------------------------------------
+# Deleting a user
+# --------------------------------------------------------------------------
+
+async def test_deleting_a_user_leaves_their_entries_and_the_chain_intact(maker):
+    """user_id is hashed. The ORM relationship nulled it on every entry when the
+    user was deleted (the API's db.delete(user)), and the chain broke at their
+    first sign-in."""
+    from sqlalchemy import select
+    async with maker() as db:
+        # Deleting a user also clears their department links and research log rows.
+        await db.run_sync(lambda s: models.Base.metadata.create_all(
+            s.get_bind(), tables=[models.Department.__table__, models.user_departments,
+                                  models.ResearchAccessLog.__table__]))
+        user = models.User(username="temp", email="temp@example.org", role="staff", is_active=True)
+        db.add(user)
+        await db.commit()
+        uid = user.id
+        for event in ("login_success", "resident_history_viewed"):
+            await AuditService.log_event(db, event_type=event, success=True, username="temp",
+                                         user_id=uid, session_id="s1")
+        await AuditService.log_event(db, event_type="admin_change", success=True, username="boss")
+    async with maker() as db:
+        user = (await db.execute(select(models.User).where(models.User.id == uid))).scalar_one()
+        await db.delete(user)
+        await db.commit()
+    async with maker() as db:
+        ids = (await db.execute(text("SELECT user_id FROM audit_logs WHERE username = 'temp'"))).scalars().all()
+    assert ids == [uid, uid]
+    assert (await _verify(maker))["first_break"] is None
+    assert not hasattr(models.User, "audit_logs")

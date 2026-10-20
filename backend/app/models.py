@@ -1144,7 +1144,11 @@ class AuditLog(Base):
     id = Column(Integer, primary_key=True, index=True)
     
     # User info (nullable for failed login attempts where user doesn't exist)
-    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    # No foreign key, and no relationship: user_id is hashed into the chain,
+    # and deleting a user made the ORM null it on every entry they had
+    # produced, which broke the chain (migration f6b8d0a2c4e7). The entry
+    # outlives the account; username is kept beside it.
+    user_id = Column(Integer, index=True)
     username = Column(String(100), index=True)  # Username attempted (even if failed)
     
     # Event classification
@@ -1185,9 +1189,7 @@ class AuditLog(Base):
     # The salt is deleted with them; the digest stays in the chain.
     context_salt = Column(String(32))
     context_digest = Column(String(64))
-    
-    # Relationship
-    user = relationship("User", backref="audit_logs")
+
 
 
 class Translation(Base):
