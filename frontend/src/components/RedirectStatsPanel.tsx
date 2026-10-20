@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, Signpost, TrendingDown, TrendingUp, Minus } from 'lucide-react';
+import { ChevronDown, Download, Signpost, TrendingDown, TrendingUp, Minus } from 'lucide-react';
 import { api, type RedirectStatistics } from '../services/api';
 import { Chip } from './ui';
 import {
@@ -22,6 +22,7 @@ import {
  * whole-category redirect -- so the panel reads the same way everywhere. */
 
 export const PERIODS = [30, 90, 365] as const;
+const OPEN_KEY = 'pinpoint311.statistics.redirects-open';
 const PERIOD_LABEL: Record<number, string> = { 30: '30 days', 90: '90 days', 365: '1 year' };
 
 /** Fixed order, so an agency keeps its colour between the list and the map. */
@@ -198,6 +199,17 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
     const [stats, setStats] = useState<RedirectStatistics | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [exporting, setExporting] = useState(false);
+    // Remembered per browser: a convenience, so an unreadable or blocked
+    // storage simply means "open".
+    const [open, setOpen] = useState<boolean>(() => {
+        try { return localStorage.getItem(OPEN_KEY) !== '0'; } catch { return true; }
+    });
+    const toggle = () => setOpen(o => {
+        try { localStorage.setItem(OPEN_KEY, o ? '0' : '1'); } catch { /* not remembered */ }
+        if (o) setExporting(false);
+        return !o;
+    });
+    const bodyId = useId();
 
     useEffect(() => {
         let live = true;
@@ -218,15 +230,29 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
     return (
         <section aria-labelledby="redirects-heading" className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl p-4 sm:p-6 space-y-4">
             <header className="flex items-start justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-3 min-w-0">
+                <button type="button" onClick={toggle} aria-expanded={open} aria-controls={open ? bodyId : undefined}
+                    className="group flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60">
                     <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
                         <Signpost className="w-4 h-4 text-amber-300" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                        <h3 id="redirects-heading" className="text-lg font-semibold text-white">Redirected to Other Agencies</h3>
-                        <p className="text-xs text-white/40">Not filed here · last {PERIOD_LABEL[days]}</p>
+                        <h3 id="redirects-heading" className="text-lg font-semibold text-white flex items-center gap-2">
+                            Redirected to Other Agencies
+                            <ChevronDown className={`w-4 h-4 text-white/50 group-hover:text-white transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                        </h3>
+                        {open || !stats ? (
+                            <p className="text-xs text-white/40">Not filed here · last {PERIOD_LABEL[days]}</p>
+                        ) : (
+                            // Collapsed: the three facts worth a glance, still readable.
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <Chip tone="neutral">{total} redirected · {PERIOD_LABEL[days]}</Chip>
+                                <Delta now={total} before={stats.previous_total} days={days} />
+                                {total > 0 && <Chip tone="success">{pct(stats.contacted, total)}% contacted</Chip>}
+                            </div>
+                        )}
                     </div>
-                </div>
+                </button>
+                {open && (
                 <div className="flex items-center gap-2 relative">
                     <div role="group" aria-label="Period" className="inline-flex rounded-lg border border-white/15 bg-white/5 p-0.5">
                         {PERIODS.map(p => (
@@ -244,7 +270,13 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
                         <ExportForm days={days} agencies={stats.by_agency.map(a => a.label)} onClose={() => setExporting(false)} />
                     )}
                 </div>
+                )}
             </header>
+
+            {/* Rendered only while open: a map created inside a hidden box
+                measures it as zero and draws nothing when shown again. */}
+            {open && (
+            <div id={bodyId} className="space-y-4">
 
             {error && <p role="alert" className="text-sm text-red-200">{error}</p>}
 
@@ -322,6 +354,8 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
                         </div>
                     </div>
                 </>
+            )}
+            </div>
             )}
         </section>
     );

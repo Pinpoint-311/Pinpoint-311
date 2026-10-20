@@ -23,7 +23,7 @@ vi.mock('../services/api', () => ({ api: { getRedirectedStatistics: (d: number) 
 import RedirectStatsPanel from './RedirectStatsPanel';
 
 describe('the redirect statistics panel', () => {
-    beforeEach(() => { getRedirectedStatistics.mockClear(); downloadRedirects.mockClear(); });
+    beforeEach(() => { getRedirectedStatistics.mockClear(); downloadRedirects.mockClear(); localStorage.clear(); });
     afterEach(cleanup);
 
     it('says how many, the change, and who they were sent to', async () => {
@@ -52,5 +52,18 @@ describe('the redirect statistics panel', () => {
         await userEvent.selectOptions(screen.getByLabelText('Agency'), 'NJDOT');
         await userEvent.click(screen.getByRole('button', { name: /download csv/i }));
         expect(downloadRedirects).toHaveBeenCalledWith(90, 'NJDOT', true);
+    });
+
+    it('collapses to a one-line summary and remembers it', async () => {
+        render(<RedirectStatsPanel mapConfig={null} />);
+        await screen.findByText('NJDOT');
+        await userEvent.click(screen.getByRole('button', { name: /redirected to other agencies/i }));
+        expect(screen.queryByText('NJDOT')).toBeNull();
+        expect(screen.getByText('58 redirected · 90 days')).toBeTruthy();
+        expect(screen.getByText('64% contacted')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /export/i })).toBeNull();
+        cleanup();
+        render(<RedirectStatsPanel mapConfig={null} />);         // remembered
+        expect(await screen.findByText('58 redirected · 90 days')).toBeTruthy();
     });
 });
