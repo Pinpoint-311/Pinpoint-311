@@ -108,6 +108,10 @@ export default function ActivityFeed({
         // A frame late: the panel mounts in this same commit, so querying for
         // focusables synchronously can run before the list has painted.
         const id = window.setTimeout(() => {
+            // Not if the person (or a screen reader) has already moved focus
+            // inside: on a slow device the delay outlasts their first Tab,
+            // and pulling them back to the top undoes it.
+            if (panelRef.current?.contains(document.activeElement)) return;
             const focusable = getFocusable(panelRef.current);
             (focusable[0] ?? panelRef.current)?.focus();
         }, 0);

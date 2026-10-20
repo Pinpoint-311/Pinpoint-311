@@ -104,7 +104,11 @@ export const Modal: React.FC<ModalProps> = ({
             previousActiveElement.current = document.activeElement as HTMLElement;
 
             // Focus the modal or first focusable element
-            setTimeout(() => {
+            const timer = setTimeout(() => {
+                // Not if the person (or a screen reader) has already moved focus
+                // inside: on a slow device the delay outlasts their first Tab,
+                // and pulling them back to the top undoes it.
+                if (modalRef.current?.contains(document.activeElement)) return;
                 const focusableElements = getFocusable(modalRef.current);
                 if (focusableElements.length > 0) {
                     focusableElements[0].focus();
@@ -112,6 +116,9 @@ export const Modal: React.FC<ModalProps> = ({
                     modalRef.current?.focus();
                 }
             }, 50);
+            // Cancelled if the dialog closes or unmounts first, so it cannot
+            // fire into whatever is on screen next.
+            return () => clearTimeout(timer);
         } else {
             // Return focus to trigger element or previous element
             if (triggerRef?.current) {

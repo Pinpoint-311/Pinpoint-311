@@ -139,6 +139,10 @@ const Dialog = ({ isOpen, config, onConfirm, onCancel, showCancel = true }: Dial
         if (!isOpen) return;
         previouslyFocused.current = document.activeElement as HTMLElement | null;
         const timer = window.setTimeout(() => {
+            // Not if the person (or a screen reader) has already moved focus
+            // inside: on a slow device the delay outlasts their first Tab,
+            // and pulling them back to the top undoes it.
+            if (panelRef.current?.contains(document.activeElement)) return;
             const focusable = getFocusable(panelRef.current);
             // The type-to-confirm box, when present, is the thing the person has
             // to act on; otherwise the first control (Close) carries focus in.
