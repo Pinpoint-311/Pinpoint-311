@@ -2667,6 +2667,16 @@ async def get_provider_status(db: AsyncSession = Depends(get_db), _: User = Depe
     for extra in ("backups", "errors"):
         out[extra] = {"enabled": switches.get(extra, True)}
 
+    # Named like the other cards' providers. The endpoint is a URL, not a
+    # credential, and only the provider's name leaves the server.
+    try:
+        from app.services.backup_service import storage_provider_name
+        from app.services.secret_manager import get_secret
+        if await get_secret("BACKUP_S3_BUCKET"):
+            out["backups"]["provider"] = storage_provider_name(await get_secret("BACKUP_S3_ENDPOINT"))
+    except Exception as exc:
+        logger.warning("backup provider name unavailable: %s", sanitize_for_log(str(exc)))
+
     # Backups have a real check (the Test button, and every nightly run), so
     # the card can say when it last worked rather than only "set up".
     try:

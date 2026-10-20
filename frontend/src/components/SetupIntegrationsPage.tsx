@@ -1765,8 +1765,9 @@ export default function SetupIntegrationsPage({ secrets, onSaveSecret, onRefresh
                     plainSettings={[
                         ...(wantedFeatures.has('backups') ? [{
                             id: 'backups',
-                            title: 'Automatic backups',
-                            subtitle: 'Encrypted, on S3-compatible storage',
+                            title: 'Automatic Backups',
+                            // The storage provider, as the other cards name theirs.
+                            subtitle: providerStatus?.backups?.provider || 'S3-compatible storage',
                             icon: Database,
                             fields: BACKUP_SECRETS,
                             configured: !!backupConfigured,
@@ -1792,7 +1793,7 @@ export default function SetupIntegrationsPage({ secrets, onSaveSecret, onRefresh
                         }] : []),
                         ...(wantedFeatures.has('errors') ? [{
                             id: 'errors',
-                            title: 'Crash reporting',
+                            title: 'Crash Reporting',
                             subtitle: 'Sentry',
                             icon: Activity,
                             fields: SENTRY_SECRETS,
@@ -1809,11 +1810,11 @@ export default function SetupIntegrationsPage({ secrets, onSaveSecret, onRefresh
                     }}
                     extraOff={[
                         ...(wantedFeatures.has('backups') ? [] : [{
-                            id: 'backups', title: 'Automatic backups', icon: Database,
+                            id: 'backups', title: 'Automatic Backups', icon: Database,
                             blurb: 'A nightly copy of everything, kept somewhere other than this server.',
                         }]),
                         ...(wantedFeatures.has('errors') ? [] : [{
-                            id: 'errors', title: 'Crash reporting', icon: Activity,
+                            id: 'errors', title: 'Crash Reporting', icon: Activity,
                             blurb: 'Sends crash reports off this server, so they survive a restart.',
                         }]),
                     ]}

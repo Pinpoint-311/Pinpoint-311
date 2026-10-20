@@ -103,6 +103,10 @@ async def test_the_statistics_group_roads_under_their_agency(db, monkeypatch):
     stats = await redirect_stats.redirect_statistics(db, 30)
     assert stats["total"] == 4 and stats["road_based"] == 4 and stats["contacted"] == 1
     assert stats["previous_total"] == 0
+    from datetime import date, timedelta
+    assert stats["end"] == date.today().isoformat()                         # the window, for labels
+    assert stats["start"] == (date.today() - timedelta(days=29)).isoformat()
+    assert len(stats["trend"]) == 5 and stats["trend"][-1]["week"] == (date.today() - timedelta(days=6)).isoformat()
     top = stats["by_agency"][0]
     assert top["label"] == "NJDOT" and top["count"] == 3 and top["contacted"] == 1
     assert top["roads"] == [{"label": "Route 72", "count": 2}, {"label": "US 9", "count": 1}]

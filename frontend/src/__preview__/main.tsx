@@ -19,6 +19,7 @@ import './themes.css';
 
 import SetupWizard from '../components/SetupWizard';
 import ServiceProviders from '../components/ServiceProviders';
+import { DialogProvider } from '../components/DialogProvider';
 import { DepartmentsTab, ServiceCategoriesTab } from '../pages/AdminConsole';
 
 // Canned API so the components render exactly as they would with a real one.
@@ -74,6 +75,7 @@ window.fetch = async (input: any, init?: any) => {
     const json = (o: any) => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
     const m = url.match(/\/system\/([a-z]+)\/catalog/);
     if (m && CATALOGS[m[1]]) return json(CATALOGS[m[1]]);
+    if (m) return json({ current_provider: null, configured: {}, providers: [] });
     if (url.includes('cloud-identity')) return json({ attached: false, provider: null, identity: null, skippable_keys: [] });
     if (url.includes('connectors/health')) return json(HEALTH);
     if (url.includes('/system/')) return json({});
@@ -137,13 +139,14 @@ function App() {
                 <ServiceProviders
                     plainSettings={[
                         {
-                            id: 'backups', title: 'Automatic backups',
-                            subtitle: 'Encrypted, on S3-compatible storage',
+                            id: 'backups', title: 'Automatic Backups',
+                            subtitle: 'Backblaze B2',
                             icon: Database, configured: true,
+                            lastCheck: { verified: true, checkedAt: new Date(Date.now() - 19 * 3600e3).toISOString() },
                             fields: [{ key: 'BACKUP_S3_BUCKET', label: 'Bucket name' }],
                         },
                         {
-                            id: 'errors', title: 'Crash reporting', subtitle: 'Sentry',
+                            id: 'errors', title: 'Crash Reporting', subtitle: 'Sentry',
                             icon: Activity, configured: false,
                             fields: [{ key: 'SENTRY_DSN', label: 'Sentry DSN', secret: true }],
                         },
@@ -169,4 +172,4 @@ function App() {
     );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<DialogProvider><App /></DialogProvider>);

@@ -1305,8 +1305,10 @@ function PlainSettingCard({ setting, expanded, onToggle, secrets }: {
     const { title, subtitle, icon: Icon, fields, configured, body, lastCheck } = setting;
     // What the tile says. A real check beats "set up": "set up" only means the
     // values are saved, and the point of the Test button is to know more.
+    // Worded and coloured like the capability cards beside it: a working
+    // check is the quiet "Checked 3 hours ago", and only a failure stands out.
     const checkLine = lastCheck
-        ? `${lastCheck.verified ? 'Working' : 'Not working'} · checked ${relativeTime(lastCheck.checkedAt)}`
+        ? (lastCheck.verified ? `Checked ${relativeTime(lastCheck.checkedAt)}` : `Not working · checked ${relativeTime(lastCheck.checkedAt)}`)
         : null;
     return (
         <motion.div
@@ -1348,7 +1350,7 @@ function PlainSettingCard({ setting, expanded, onToggle, secrets }: {
                             </span>
                         </div>
                         <span className={`block text-[11px] mt-2.5 ${checkLine
-                            ? (lastCheck!.verified ? 'text-emerald-200/80' : 'text-red-200/90')
+                            ? (lastCheck!.verified ? 'text-white/45' : 'text-red-200/90')
                             : configured ? 'text-white/45' : 'text-amber-200/85'}`}>
                             {checkLine
                                 ?? (configured
@@ -1368,7 +1370,7 @@ function PlainSettingCard({ setting, expanded, onToggle, secrets }: {
                                     </div>
                                     <p className="text-sm text-white/60 mt-1">{subtitle}</p>
                                     {checkLine && (
-                                        <p className={`text-xs mt-1 ${lastCheck!.verified ? 'text-emerald-200/80' : 'text-red-200/90'}`}>
+                                        <p className={`text-xs mt-1 ${lastCheck!.verified ? 'text-white/50' : 'text-red-200/90'}`}>
                                             {checkLine}{lastCheck!.detail ? ` — ${lastCheck!.detail.split('\n').pop()}` : ''}
                                         </p>
                                     )}

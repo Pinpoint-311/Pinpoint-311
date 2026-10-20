@@ -3,10 +3,12 @@ import { MapPin, Users, FileText, AlertTriangle, Eye } from 'lucide-react';
 import { HeatmapData, HeatmapPoint, HotspotData } from '../types';
 import {
     CanvasOverlayHandle,
+    GeoJsonLayerHandle,
     MapRenderer,
     MarkerLayer,
     MarkerOptions,
     PopupHandle,
+    boundsOfGeoJson,
     boundsOfPoints,
     CONTINENTAL_US_CENTER,
     createMap,
@@ -29,6 +31,8 @@ interface SpatialBiasHeatmapProps {
      */
     config: MapProviderConfig;
     defaultCenter?: { lat: number; lng: number };
+    /** The town outline, drawn as on the staff map. */
+    boundary?: object | null;
     isLoading?: boolean;
 }
 
@@ -363,6 +367,7 @@ export default function SpatialBiasHeatmap({
     hotspots,
     config,
     defaultCenter,
+    boundary,
     isLoading: externalLoading,
 }: SpatialBiasHeatmapProps) {
     const mapRef = useRef<HTMLDivElement>(null);
@@ -371,6 +376,7 @@ export default function SpatialBiasHeatmap({
     const fallbackLayerRef = useRef<MarkerLayer | null>(null);
     const hotspotLayerRef = useRef<MarkerLayer | null>(null);
     const popupRef = useRef<PopupHandle | null>(null);
+    const boundaryRef = useRef<GeoJsonLayerHandle | null>(null);
 
     // Read inside the overlay's draw callback, which the renderer may invoke on
     // any frame. Refs rather than state so a redraw never closes over stale data.
@@ -450,9 +456,23 @@ export default function SpatialBiasHeatmap({
             overlayRef.current = null;
             fallbackLayerRef.current = null;
             hotspotLayerRef.current = null;
+            boundaryRef.current = null;
             popupRef.current = null;
         };
     }, [config.provider, config.apiKey, config.styleId, defaultCenter]);
+
+    // The town outline, so a hotspot reads against the town line.
+    useEffect(() => {
+        const renderer = rendererRef.current;
+        if (!renderer || !mapReady) return;
+        boundaryRef.current?.remove();
+        boundaryRef.current = boundary
+            ? renderer.addGeoJsonLayer({
+                data: boundary,
+                style: { fillColor: '#6366f1', fillOpacity: 0.04, strokeColor: '#818cf8', strokeWidth: 2, strokeOpacity: 0.85 },
+            })
+            : null;
+    }, [boundary, mapReady]);
 
     // Heat layer. Uses the canvas overlay where the provider has one, and
     // graduated markers where it does not.
@@ -484,9 +504,9 @@ export default function SpatialBiasHeatmap({
             fallbackLayerRef.current = layer;
         }
 
-        const bounds = boundsOfPoints(points);
-        if (bounds) renderer.fitBounds(bounds, { padding: 50 });
-    }, [mode, heatmapData, mapReady]);
+        const bounds = (boundary && boundsOfGeoJson(boundary)) || boundsOfPoints(points);
+        if (bounds) renderer.fitBounds(bounds, { padding: 30 });
+    }, [mode, heatmapData, mapReady, boundary]);
 
     // Hotspot cluster markers, drawn above the heat.
     useEffect(() => {

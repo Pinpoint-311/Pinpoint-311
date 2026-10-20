@@ -1440,6 +1440,13 @@ class ApiClient {
     }
 
     /** Redirect counts for the statistics page. */
+    /** Roads other agencies look after, as lines cut at the town line. */
+    async getBlockedRoads(): Promise<{ type: 'FeatureCollection'; features: Array<{
+        type: 'Feature'; geometry: object; properties: { agency: string; road: string; categories: string[] };
+    }>; available?: boolean }> {
+        return this.request('/roads/blocked');
+    }
+
     async getRedirectedStatistics(days = 30): Promise<RedirectStatistics> {
         return this.request(`/system/statistics/redirected?days=${days}`);
     }
@@ -2725,6 +2732,8 @@ export type ProviderStatusMap = Record<string, {
     /** Backups only: the latest real check (a Test, or a nightly backup). */
     verified?: boolean;
     checked_at?: string;
+    /** Backups only: who stores them, e.g. "Backblaze B2". */
+    provider?: string;
     detail?: string | null;
 }>;
 
@@ -2909,6 +2918,9 @@ export interface RedirectPoint {
 
 export interface RedirectStatistics {
     days: number;
+    /** First and last day of the window (ISO dates), for labelling the trend. */
+    start: string;
+    end: string;
     total: number;
     /** Same-length window just before this one. */
     previous_total: number;

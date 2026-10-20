@@ -3,6 +3,7 @@ import { ChevronDown, Download, Signpost, TrendingDown, TrendingUp, Minus } from
 import { api, type RedirectStatistics } from '../services/api';
 import { Chip } from './ui';
 import {
+    boundsOfGeoJson,
     boundsOfPoints,
     CONTINENTAL_US_CENTER,
     createMap,
@@ -14,6 +15,7 @@ import {
     rememberBaseMap,
     type MapProviderConfig,
     type MapRenderer,
+    type GeoJsonLayerHandle,
     type MarkerLayer,
     type PopupHandle,
 } from '../maps';
@@ -51,8 +53,9 @@ function Delta({ now, before, days }: { now: number; before: number; days: numbe
         : <Chip tone="success" icon={TrendingDown} title={title}>{diff} vs previous period</Chip>;
 }
 
-function Tile({ label, tone, children, footer }: {
+function Tile({ label, tone, children, footer, aside }: {
     label: string; tone: 'amber' | 'plain' | 'emerald'; children: React.ReactNode; footer?: React.ReactNode;
+    aside?: React.ReactNode;
 }) {
     const box = tone === 'amber'
         ? 'bg-gradient-to-br from-amber-500/20 to-amber-500/5 border-amber-500/30'
@@ -62,35 +65,38 @@ function Tile({ label, tone, children, footer }: {
     const labelColor = tone === 'amber' ? 'text-amber-200' : tone === 'emerald' ? 'text-emerald-200' : 'text-white/60';
     return (
         <div className={`border rounded-xl p-3 sm:p-4 ${box}`}>
-            <div className={`text-[10px] sm:text-xs font-medium uppercase tracking-wider ${labelColor}`}>{label}</div>
-            <div className="text-2xl font-bold text-white mt-1 tabular-nums">{children}</div>
+            <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                    <div className={`text-[10px] sm:text-xs font-medium uppercase tracking-wider ${labelColor}`}>{label}</div>
+                    <div className="text-2xl font-bold text-white mt-1 tabular-nums">{children}</div>
+                </div>
+                {aside}
+            </div>
             {footer && <div className="mt-1.5">{footer}</div>}
         </div>
     );
 }
 
-function Trend({ weeks }: { weeks: RedirectStatistics['trend'] }) {
+const shortDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/** The redirects over the period as a small line inside the Redirected card,
+ *  labelled with the period's own first and last day. */
+function Sparkline({ stats }: { stats: RedirectStatistics }) {
+    const weeks = stats.trend;
+    if (weeks.length < 2) return null;
     const max = Math.max(1, ...weeks.map(w => w.count));
-    const months: { i: number; label: string }[] = [];
-    weeks.forEach((w, i) => {
-        const d = new Date(`${w.week}T00:00:00`);
-        const label = d.toLocaleDateString(undefined, { month: 'short' });
-        if (!months.length || months[months.length - 1].label !== label) months.push({ i, label });
-    });
-    const summary = weeks.map(w => `${w.week}: ${w.count}`).join(', ');
+    const W = 120, H = 34;
+    const pts = weeks.map((w, i) => [(i / (weeks.length - 1)) * W, H - 3 - (w.count / max) * (H - 8)] as const);
+    const summary = weeks.map(w => `week of ${shortDate(w.week)}: ${w.count}`).join(', ');
     return (
-        <div>
-            <div className="flex items-end gap-[3px] h-12" role="img" aria-label={`Redirects per week. ${summary}`}>
-                {weeks.map(w => (
-                    <div key={w.week} title={`Week of ${w.week}: ${w.count}`}
-                        className={`flex-1 rounded-t-sm ${w.count === max && w.count > 0 ? 'bg-amber-300' : 'bg-amber-400/60'}`}
-                        style={{ height: `${Math.max(w.count ? 8 : 3, (w.count / max) * 100)}%` }} />
-                ))}
-            </div>
-            <div className="relative h-4 mt-1 text-[10px] text-white/40" aria-hidden="true">
-                {months.map(m => (
-                    <span key={`${m.label}-${m.i}`} className="absolute" style={{ left: `${(m.i / Math.max(1, weeks.length)) * 100}%` }}>{m.label}</span>
-                ))}
+        <div className="w-28 shrink-0">
+            <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-9" role="img" aria-label={`Redirects each week, ${summary}`}>
+                <polyline fill="none" stroke="#fcd34d" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
+                    points={pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} />
+                <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.5" fill="#fcd34d" />
+            </svg>
+            <div className="flex justify-between text-[10px] text-white/40 mt-0.5" aria-hidden="true">
+                <span>{shortDate(stats.start)}</span><span>{shortDate(stats.end)}</span>
             </div>
         </div>
     );
@@ -197,14 +203,39 @@ export function redirectPopup(p: RedirectPoint): HTMLElement {
     ]);
 }
 
-function RedirectMap({ stats, colorOf, config, center }: {
+type BlockedRoads = Awaited<ReturnType<typeof api.getBlockedRoads>>;
+
+/** A blocked road, clicked: the same popup structure as a pin. */
+function roadPopup(road: string, agency: string, categories: string[]): HTMLElement {
+    return popupRoot('padding: 16px; max-width: 300px;', [
+        el('div', {
+            style: 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;',
+            children: [
+                el('span', { style: 'font-size: 12px; color: #6366f1; font-family: monospace; font-weight: 600;', text: 'Blocked road' }),
+                el('span', {
+                    style: 'font-size: 11px; padding: 4px 10px; border-radius: 9999px; background: #6366f1; color: white; font-weight: 600; text-transform: uppercase; white-space: nowrap;',
+                    text: 'Redirected',
+                }),
+            ],
+        }),
+        el('h3', { style: 'margin: 0 0 8px 0; font-size: 16px; font-weight: 700; color: #1f2937;', text: road }),
+        el('p', {
+            style: 'margin: 0; font-size: 13px; color: #4b5563; line-height: 1.5;',
+            text: `Looked after by ${agency}. Reports here for ${categories.join(', ') || 'these categories'} are sent to them.`,
+        }),
+    ]);
+}
+
+function RedirectMap({ stats, colorOf, config, center, boundary, roads }: {
     stats: RedirectStatistics; colorOf: (agency: string) => string;
     config: MapProviderConfig | null; center?: { lat: number; lng: number };
+    boundary?: object | null; roads: BlockedRoads | null;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<MapRenderer | null>(null);
     const layerRef = useRef<MarkerLayer | null>(null);
     const popupRef = useRef<PopupHandle | null>(null);
+    const overlayRefs = useRef<GeoJsonLayerHandle[]>([]);
     const [ready, setReady] = useState(false);
     const usable = !!config && hasMapCredential(config);
 
@@ -229,10 +260,42 @@ function RedirectMap({ stats, colorOf, config, center }: {
         }).catch(() => undefined);
         return () => {
             cancelled = true;
+            overlayRefs.current.forEach(l => l.remove()); overlayRefs.current = [];
             popupRef.current?.remove(); popupRef.current = null;
             layerRef.current?.remove(); rendererRef.current?.destroy(); rendererRef.current = null;
         };
     }, [usable, config, center]);
+
+    // Under the pins: the town outline (the staff map's style) and the roads
+    // other agencies look after, thin and faint in each agency's colour.
+    useEffect(() => {
+        const r = rendererRef.current;
+        if (!r || !ready) return;
+        overlayRefs.current.forEach(l => l.remove());
+        overlayRefs.current = [];
+        if (boundary) {
+            overlayRefs.current.push(r.addGeoJsonLayer({
+                data: boundary,
+                style: { fillColor: '#6366f1', fillOpacity: 0.06, strokeColor: '#818cf8', strokeWidth: 2, strokeOpacity: 0.85 },
+            }));
+        }
+        if (roads?.features.length) {
+            overlayRefs.current.push(r.addGeoJsonLayer({
+                data: roads,
+                style: (f) => ({
+                    strokeColor: colorOf(String((f.properties as { agency?: string })?.agency || '')),
+                    strokeWidth: 3, strokeOpacity: 0.55,
+                }),
+                onFeatureClick: (f, e) => {
+                    const p = (f.properties || {}) as { agency?: string; road?: string; categories?: string[] };
+                    const popup = popupRef.current;
+                    if (!popup) return;
+                    popup.setContent(roadPopup(p.road || 'Road', p.agency || 'Another agency', p.categories || []));
+                    popup.openAt(e.position);
+                },
+            }));
+        }
+    }, [ready, boundary, roads, colorOf]);
 
     useEffect(() => {
         const r = rendererRef.current;
@@ -256,9 +319,11 @@ function RedirectMap({ stats, colorOf, config, center }: {
             };
         }));
         layerRef.current = layer;
-        const b = boundsOfPoints(stats.points.map(p => ({ lat: p.lat, lng: p.lng })));
-        if (b) r.fitBounds(b, { padding: 40 });
-    }, [ready, stats, colorOf]);
+        // The town when there is an outline, so the view is the same place
+        // every time; otherwise wherever the pins are.
+        const b = (boundary && boundsOfGeoJson(boundary)) || boundsOfPoints(stats.points.map(p => ({ lat: p.lat, lng: p.lng })));
+        if (b) r.fitBounds(b, { padding: 30 });
+    }, [ready, stats, colorOf, boundary]);
 
     if (!usable) {
         return (
@@ -267,15 +332,17 @@ function RedirectMap({ stats, colorOf, config, center }: {
             </div>
         );
     }
-    if (stats.points.length === 0) {
+    if (stats.points.length === 0 && !boundary && !roads?.features.length) {
         return <div className="h-full min-h-[220px] flex items-center justify-center text-xs text-white/40">No locations in this period.</div>;
     }
     return <div ref={ref} className="h-full min-h-[260px]" role="region" aria-label="Map of where residents were redirected" />;
 }
 
-export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
+export default function RedirectStatsPanel({ mapConfig, defaultCenter, boundary }: {
     mapConfig: MapProviderConfig | null;
     defaultCenter?: { lat: number; lng: number };
+    /** The town outline, drawn under the pins like on the staff map. */
+    boundary?: object | null;
 }) {
     const [days, setDays] = useState<number>(90);
     const [stats, setStats] = useState<RedirectStatistics | null>(null);
@@ -292,6 +359,13 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
         return !o;
     });
     const bodyId = useId();
+    const [roads, setRoads] = useState<BlockedRoads | null>(null);
+    useEffect(() => {
+        if (!open) return;
+        let live = true;
+        api.getBlockedRoads().then(r => { if (live) setRoads(r); }).catch(() => undefined);
+        return () => { live = false; };
+    }, [open]);
 
     useEffect(() => {
         let live = true;
@@ -303,9 +377,14 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
     }, [days]);
 
     const colorOf = useMemo(() => {
+        // Agencies with redirects first, in the list's order; then any whose
+        // roads are drawn but nobody has been sent to yet.
         const order = (stats?.by_agency || []).map(a => a.label);
+        for (const f of roads?.features || []) {
+            if (!order.includes(f.properties.agency)) order.push(f.properties.agency);
+        }
         return (agency: string) => AGENCY_COLORS[Math.max(0, order.indexOf(agency)) % AGENCY_COLORS.length];
-    }, [stats]);
+    }, [stats, roads]);
 
     const total = stats?.total ?? 0;
 
@@ -369,7 +448,8 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
             {stats && total > 0 && (
                 <>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <Tile label="Redirected" tone="amber" footer={<Delta now={total} before={stats.previous_total} days={days} />}>
+                        <Tile label="Redirected" tone="amber" aside={<Sparkline stats={stats} />}
+                            footer={<Delta now={total} before={stats.previous_total} days={days} />}>
                             {total}
                         </Tile>
                         <Tile label="Other agency's road" tone="plain" footer={<Chip tone="neutral">{stats.by_road.length} {stats.by_road.length === 1 ? 'road' : 'roads'}</Chip>}>
@@ -381,13 +461,6 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
                         <Tile label="Contacted the agency" tone="emerald" footer={<span className="text-[11px] text-white/55">{stats.contacted} of {total}</span>}>
                             {pct(stats.contacted, total)}%
                         </Tile>
-                    </div>
-
-                    <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 sm:p-4">
-                        <div className="flex items-baseline justify-between mb-2">
-                            <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wider text-white/60">Per week</span>
-                        </div>
-                        <Trend weeks={stats.trend} />
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
@@ -431,7 +504,8 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter }: {
                                 </span>
                             </div>
                             <div className="flex-1">
-                                <RedirectMap stats={stats} colorOf={colorOf} config={mapConfig} center={defaultCenter} />
+                                <RedirectMap stats={stats} colorOf={colorOf} config={mapConfig} center={defaultCenter}
+                                    boundary={boundary} roads={roads} />
                             </div>
                         </div>
                     </div>

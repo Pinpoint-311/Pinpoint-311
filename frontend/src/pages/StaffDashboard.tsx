@@ -1806,6 +1806,7 @@ export default function StaffDashboard() {
                                 export and map; see RedirectStatsPanel. */}
                             <RedirectStatsPanel
                                 mapConfig={mapConfig}
+                                boundary={mapsConfig?.township_boundary}
                                 defaultCenter={mapsConfig?.default_center || advancedStats?.geographic_center || undefined}
                             />
 
@@ -2057,6 +2058,7 @@ export default function StaffDashboard() {
 
                             {/* Spatial Bias Heatmap — Full Width */}
                             <SpatialBiasHeatmap
+                                                    boundary={mapsConfig?.township_boundary}
                                 heatmapData={heatmapData}
                                 hotspots={advancedStats?.hotspots || []}
                                 config={mapConfig}

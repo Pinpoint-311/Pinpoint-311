@@ -100,6 +100,28 @@ _BACKBLAZE_HOST = re.compile(r"^s3\.([a-z0-9-]+)\.backblazeb2\.com$", re.I)
 _ORACLE_HOST = re.compile(r"\.compat\.objectstorage\.([a-z0-9-]+)\.oraclecloud\.com$", re.I)
 
 
+_STORAGE_NAMES = (
+    ("backblazeb2.com", "Backblaze B2"),
+    ("wasabisys.com", "Wasabi"),
+    ("oraclecloud.com", "Oracle Object Storage"),
+    ("r2.cloudflarestorage.com", "Cloudflare R2"),
+    ("digitaloceanspaces.com", "DigitalOcean Spaces"),
+    ("amazonaws.com", "Amazon S3"),
+)
+
+
+def storage_provider_name(endpoint: Optional[str]) -> str:
+    """Who stores the backups, for the setup card: "Backblaze B2", or the host."""
+    url = normalize_endpoint(endpoint)
+    if not url:
+        return "Amazon S3"
+    host = (urlparse(url).hostname or "").lower()
+    for suffix, name in _STORAGE_NAMES:
+        if host == suffix or host.endswith("." + suffix):
+            return name
+    return host or "S3-compatible storage"
+
+
 def resolve_region(endpoint: Optional[str], region: Optional[str]) -> Optional[str]:
     """The region to sign with when the Region box may be blank.
 

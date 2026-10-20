@@ -11,14 +11,16 @@ const stats = {
           services: [{ label: 'Pothole', count: 18 }] },
         { label: 'Utility Authority', count: 9, contacted: 5, roads: [], services: [{ label: 'Water and Sewer', count: 9 }] },
     ],
-    trend: [{ week: '2026-10-05', count: 3 }, { week: '2026-10-12', count: 9 }],
+    trend: [{ week: '2026-07-22', count: 3 }, { week: '2026-07-29', count: 9 }],
+    start: '2026-07-22', end: '2026-10-19',
     points: [],
 };
 
 const getRedirectedStatistics = vi.fn(async (days: number) => ({ ...stats, days }));
 const downloadRedirects = vi.fn(async () => undefined);
 vi.mock('../services/api', () => ({ api: { getRedirectedStatistics: (d: number) => getRedirectedStatistics(d),
-    downloadRedirects: (...a: unknown[]) => (downloadRedirects as any)(...a) } }));
+    downloadRedirects: (...a: unknown[]) => (downloadRedirects as any)(...a),
+    getBlockedRoads: async () => ({ type: 'FeatureCollection', features: [] }) } }));
 
 import RedirectStatsPanel from './RedirectStatsPanel';
 
@@ -35,6 +37,18 @@ describe('the redirect statistics panel', () => {
         expect(within(njdot).getByText('71% contacted')).toBeTruthy();
         const utility = screen.getByText('Utility Authority').closest('li')!;
         expect(within(utility).getByText('Whole category')).toBeTruthy();
+    });
+
+    it('draws the trend inside the Redirected card, from the first day of the period', async () => {
+        render(<RedirectStatsPanel mapConfig={null} />);
+        await screen.findByText('NJDOT');
+        expect(screen.queryByText('Per week')).toBeNull();
+        const line = screen.getByRole('img', { name: /redirects each week/i });
+        const card = line.closest('div.rounded-xl')!;
+        expect(within(card as HTMLElement).getByText('Redirected')).toBeTruthy();
+        const label = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        expect(within(card as HTMLElement).getByText(label('2026-07-22'))).toBeTruthy();
+        expect(within(card as HTMLElement).getByText(label('2026-10-19'))).toBeTruthy();
     });
 
     it('switches the period', async () => {

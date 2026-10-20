@@ -39,11 +39,6 @@ def _ranked(counter: Counter) -> List[Dict[str, Any]]:
     return [{"label": k, "count": n} for k, n in sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))]
 
 
-def _week_start(when: datetime) -> str:
-    d = when.astimezone(timezone.utc).date() if when.tzinfo else when.date()
-    return (d - timedelta(days=d.weekday())).isoformat()
-
-
 async def _previous_total(db, days: int) -> int:
     """Redirects in the window of the same length just before this one."""
     from sqlalchemy import func, select
@@ -65,7 +60,6 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
     agency_contacted: Counter = Counter()
     agency_roads: Dict[str, Counter] = defaultdict(Counter)
     agency_services: Dict[str, Counter] = defaultdict(Counter)
-    weekly: Counter = Counter()
     points: List[Dict[str, Any]] = []
     contacted = 0
 
@@ -81,8 +75,6 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
         if r.contacted:
             contacted += 1
             agency_contacted[agency] += 1
-        if r.created_at:
-            weekly[_week_start(r.created_at)] += 1
         if r.lat is not None and r.long is not None and len(points) < MAX_POINTS:
             points.append({
                 "lat": round(r.lat, 5), "lng": round(r.long, 5),
@@ -94,17 +86,29 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
                 "ended_by": r.ended_by, "contact_kind": r.contact_kind,
             })
 
-    # Every week in the window, zeros included: a gap is information.
-    trend: List[Dict[str, Any]] = []
-    today = datetime.now(timezone.utc)
-    week = datetime.fromisoformat(_week_start(today - timedelta(days=days - 1))).date()
-    last = datetime.fromisoformat(_week_start(today)).date()
-    while week <= last:
-        trend.append({"week": week.isoformat(), "count": weekly.get(week.isoformat(), 0)})
-        week += timedelta(days=7)
+    # Seven-day buckets counted back from today, so the first starts on the
+    # period's first day (not the Monday before it) and the last ends today.
+    # Zeros included: a gap is information.
+    today = datetime.now(timezone.utc).date()
+    start = today - timedelta(days=days - 1)
+    buckets = (days + 6) // 7
+    first = today - timedelta(days=buckets * 7 - 1)
+    counts = [0] * buckets
+    for r in rows:
+        if r.created_at:
+            d = r.created_at.astimezone(timezone.utc).date()
+            i = (d - first).days // 7
+            if 0 <= i < buckets:
+                counts[i] += 1
+    trend: List[Dict[str, Any]] = [
+        {"week": (first + timedelta(days=7 * i)).isoformat(), "count": n} for i, n in enumerate(counts)
+    ]
 
     return {
         "days": days,
+        # The window itself, for labelling a chart with the right dates.
+        "start": start.isoformat(),
+        "end": today.isoformat(),
         "total": len(rows),
         "road_based": by_type.get("road_based", 0),
         "category": by_type.get("category", 0),

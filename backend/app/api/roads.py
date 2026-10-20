@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from slowapi import Limiter
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_admin, get_current_staff
@@ -252,6 +252,22 @@ async def road_status(
     }
 
 
+@router.get("/roads/blocked")
+async def blocked_roads_overlay(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_staff),
+):
+    """The roads other agencies look after, as lines cut at the town line, for
+    the redirect statistics map. One feature per agency and road, with the
+    categories it is redirected for. See services/blocked_roads.py."""
+    from app.services.blocked_roads import blocked_roads
+    try:
+        return await blocked_roads(db)
+    except Exception as exc:
+        logger.info("blocked roads overlay unavailable: %s", exc)
+        return {"type": "FeatureCollection", "features": [], "available": False}
+
+
 @router.get("/roads/geometry")
 async def road_geometry(
     names: str = Query("", description="Comma-separated road names"),
@@ -277,6 +293,26 @@ async def road_geometry(
     if not normalized:
         return {"type": "FeatureCollection", "features": []}
 
+    # Road data is loaded for a box around the town, not its outline, so a
+    # county road ran far past the town line in this preview. Each segment is
+    # cut at the town line (plus a margin, so boundary roads stay whole), and
+    # segments wholly outside are left out. Ids are unchanged, so switching a
+    # segment off still refers to the publisher's feature.
+    from app.services.blocked_roads import town_clip_hex
+    try:
+        clip_hex = await town_clip_hex(db)
+    except Exception as exc:
+        logger.info("town outline unavailable for the preview: %s", exc)
+        clip_hex = None
+    clip_geom = func.ST_GeomFromEWKB(func.decode(clip_hex, "hex")) if clip_hex else None
+    # Only segments that cross the line are cut. Besides being cheaper, the
+    # GEOS in the PostGIS image intersects a straight east-west or north-south
+    # segment wholly inside a polygon to EMPTY (see blocked_roads._CLIPPED_SQL).
+    shape = (func.ST_AsGeoJSON(case(
+                (func.ST_CoveredBy(RoadSegment.geom, clip_geom), RoadSegment.geom),
+                else_=func.ST_CollectionExtract(func.ST_Intersection(RoadSegment.geom, clip_geom), 2)))
+             if clip_geom is not None else func.ST_AsGeoJSON(RoadSegment.geom))
+
     try:
         query = (
             select(
@@ -284,9 +320,11 @@ async def road_geometry(
                 RoadSegment.source_feature_id,
                 RoadSegment.name,
                 RoadSegment.ref,
-                func.ST_AsGeoJSON(RoadSegment.geom).label("geojson"),
+                shape.label("geojson"),
             ).where(
                 RoadSegment.name_norm.in_(normalized) | RoadSegment.ref_norm.in_(normalized)
+            ).where(
+                func.ST_Intersects(RoadSegment.geom, clip_geom) if clip_geom is not None else true()
             ).limit(5000)
         )
         rows = (await db.execute(query)).all()
@@ -304,8 +342,10 @@ async def road_geometry(
                         RoadSegment.source_feature_id,
                         RoadSegment.name,
                         RoadSegment.ref,
-                        func.ST_AsGeoJSON(RoadSegment.geom).label("geojson"),
-                    ).where(or_(*conditions)).limit(5000)
+                        shape.label("geojson"),
+                    ).where(or_(*conditions)).where(
+                        func.ST_Intersects(RoadSegment.geom, clip_geom) if clip_geom is not None else true()
+                    ).limit(5000)
                 )
                 rows = (await db.execute(fallback_query)).all()
     except Exception as exc:
@@ -329,6 +369,8 @@ async def road_geometry(
                 },
             }
             for row in rows
+            # A segment cut down to nothing by the town line is left out.
+            if row.geojson and _json.loads(row.geojson).get("coordinates")
         ],
     }
 

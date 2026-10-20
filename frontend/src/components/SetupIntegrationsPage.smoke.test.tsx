@@ -92,8 +92,8 @@ describe('the setup page after the Other-settings surgery', () => {
         // below it, so they are collapsed bubbles carrying their title. If
         // either vanished during the move, this is where it shows up.
         const text = await mount();
-        expect(text).toContain('Crash reporting');
-        expect(text).toContain('Automatic backups');
+        expect(text).toContain('Crash Reporting');
+        expect(text).toContain('Automatic Backups');
     });
 
     it('no longer carries a Google Cloud card in Other settings', async () => {
