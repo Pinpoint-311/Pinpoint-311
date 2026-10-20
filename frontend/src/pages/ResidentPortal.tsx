@@ -1997,7 +1997,7 @@ export default function ResidentPortal() {
                         as the README does -- fiscally sponsored by, not "a
                         project of", because those mean different things. */}
                     <p className="text-white/30 text-xs text-center" data-no-translate>
-                        {"Free, open-source software for local government"}
+                        {"Free, open-source software that helps local governments serve their residents and support their staff"}
                     </p>
                 </div>
             </footer>
