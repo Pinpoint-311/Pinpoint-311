@@ -198,6 +198,29 @@ def safe_url(value: Optional[str]) -> Optional[str]:
     return v if v.lower().startswith(("http://", "https://")) else None
 
 
+def site_asset_url(value: Optional[str]) -> Optional[str]:
+    """A logo URL an email client can load.
+
+    Uploads are stored as paths on the town's own site ("/api/uploads/x.png"),
+    which a browser on that site resolves and an email client cannot: there is
+    no page to resolve it against. safe_url() rightly refused a path, so every
+    email went out without the town's logo. A path is made absolute against
+    the site's DOMAIN (set for the API and the worker alike); with no usable
+    DOMAIN it stays unusable and the email falls back to the name alone.
+    """
+    if not value:
+        return None
+    v = str(value).strip()
+    if v.startswith("/") and not v.startswith("//"):
+        import os
+        domain = (os.environ.get("DOMAIN") or "").strip().rstrip("/")
+        if not domain or domain.split(":")[0] in ("localhost", "127.0.0.1"):
+            return None
+        origin = domain if "://" in domain else f"https://{domain}"
+        return safe_url(origin + v)
+    return safe_url(v)
+
+
 def _rgb(hex_color: str) -> Tuple[int, int, int]:
     h = safe_color(hex_color).lstrip("#")
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
@@ -691,7 +714,7 @@ def render_html(
     brand = safe_color(primary_color)
     brand_fg = on_color(brand)
     grad_dark, grad_light = brand_stops(brand)
-    logo = safe_url(logo_url)
+    logo = site_asset_url(logo_url)
     lang = (language or "en").split("-")[0].lower()
     rtl = lang in RTL_LANGUAGES
     dir_attr = ' dir="rtl"' if rtl else ""
@@ -703,9 +726,12 @@ def render_html(
     if logo:
         # No text is baked into this image -- the town name is set in real type
         # below it, so a logo that fails to load costs branding, not meaning.
-        logo_html = (f'<img src="{esc(logo)}" alt="{town}" width="132" height="40" '
-                     f'style="display:block;margin:0 auto 14px auto;width:auto;height:40px;'
-                     f'max-width:132px;border:0;">')
+        # 64px tall: a town seal is detailed and was unreadable at 40. Height
+        # only, no width attribute: Outlook sizes from the attributes and
+        # ignores CSS, so a fixed width stretched a round seal into a wide box.
+        logo_html = (f'<img src="{esc(logo)}" alt="{town}" height="64" '
+                     f'style="display:block;margin:0 auto 14px auto;width:auto;height:64px;'
+                     f'max-width:220px;border:0;">')
 
     footer_html = "".join(
         f'<p class="es-muted" style="{_text(LIGHT["muted"], 12, "400", "1.6")}'
