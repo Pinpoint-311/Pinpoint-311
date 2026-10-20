@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Button, Card, Input, Select, Tooltip } from './ui';
 import { api } from '../services/api';
+import { useDialog } from './DialogProvider';
 import type { SystemSettings } from '../types';
 import { validateDomain, validateSocialUrl, DOMAIN_EXAMPLE } from './brandingValidation';
 
@@ -212,6 +213,7 @@ function LegalField({ id, label, previewHref, value, placeholder, helper, onChan
 
 export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoading }: BrandingSettingsProps) {
     const links: SocialLinkRow[] = form.social_links || [];
+    const dialog = useDialog();
     const [domainTouched, setDomainTouched] = useState(false);
     const [domainRequired, setDomainRequired] = useState(false);
     const [touchedLinks, setTouchedLinks] = useState<Record<number, boolean>>({});
@@ -288,22 +290,29 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
         try {
             const result = await api.configureDomain(domain);
             if (result.status === 'success') {
-                alert(
-                    `${result.message}\n\n` +
-                    `Your site will be available at:\n${result.url}\n\n` +
-                    `HTTPS certificate is being automatically provisioned by Caddy.`
-                );
+                void dialog.alert({
+                    title: 'Domain configured',
+                    message: `${result.message} Your site will be available at ${result.url}. ` +
+                        'The HTTPS certificate is being set up automatically.',
+                    variant: 'info',
+                });
             } else if (result.status === 'partial') {
-                alert(
-                    `${result.message}\n\n` +
-                    `Next step: ${result.next_step || 'Restart Caddy container'}\n\n` +
-                    `On the server, in the Pinpoint 311 folder, run:\ndocker compose restart caddy`
-                );
+                void dialog.alert({
+                    title: 'One more step',
+                    message: (
+                        <>
+                            {result.message} Next step: {result.next_step || 'Restart the Caddy container'}.{' '}
+                            On the server, in the Pinpoint 311 folder, run{' '}
+                            <code className="font-mono">docker compose restart caddy</code>.
+                        </>
+                    ),
+                    variant: 'warning',
+                });
             } else {
-                alert(`Error: ${result.message}`);
+                void dialog.alert({ title: "Domain not configured", message: result.message, variant: 'warning' });
             }
         } catch (err: any) {
-            alert(`Error: ${err.message}`);
+            void dialog.alert({ title: "Domain not configured", message: err.message || 'Something went wrong. Try again.', variant: 'warning' });
         } finally {
             setIsLoading(false);
         }

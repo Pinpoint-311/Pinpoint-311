@@ -82,6 +82,7 @@ import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
 import MatchedAssetCard from '../components/MatchedAssetCard';
 import { LocationContextSection } from '../components/LocationContextCard';
+import { useDialog } from '../components/DialogProvider';
 
 type View = 'dashboard' | 'active' | 'in_progress' | 'resolved' | 'statistics';
 
@@ -130,6 +131,7 @@ export default function StaffDashboard() {
     const { user, logout } = useAuth();
     const { settings } = useSettings();
     const announce = useAnnounce();
+    const dialog = useDialog();
     const contentRef = useRef<HTMLDivElement>(null);
     /* Focus bookkeeping for the list -> detail transition (WCAG 2.4.3).
      *
@@ -1176,7 +1178,11 @@ export default function StaffDashboard() {
             await api.exportRequests({ format });
         } catch (err: any) {
             console.error('Export failed:', err);
-            alert(`Export didn't finish: ${err.message || 'unknown error'}. Try again.`);
+            void dialog.alert({
+                title: "Export didn't finish",
+                message: `${err.message || 'Unknown error'}. Try again.`,
+                variant: 'warning',
+            });
         }
     };
 
@@ -1185,7 +1191,11 @@ export default function StaffDashboard() {
             await api.exportStatistics({ format });
         } catch (err: any) {
             console.error('Statistics export failed:', err);
-            alert(`Export didn't finish: ${err.message || 'unknown error'}. Try again.`);
+            void dialog.alert({
+                title: "Export didn't finish",
+                message: `${err.message || 'Unknown error'}. Try again.`,
+                variant: 'warning',
+            });
         }
     };
 
@@ -2157,8 +2167,13 @@ export default function StaffDashboard() {
                                                 WCAG 3.3.4. */
                                             <button
                                                 type="button"
-                                                onClick={() => {
-                                                    if (!window.confirm('Clear this conversation?\n\nThe questions and answers above will be discarded. This cannot be undone.')) return;
+                                                onClick={async () => {
+                                                    if (!await dialog.confirm({
+                                                        title: 'Clear this conversation?',
+                                                        message: 'The questions and answers above will be discarded. This cannot be undone.',
+                                                        variant: 'danger',
+                                                        confirmText: 'Clear',
+                                                    })) return;
                                                     setChatMessages([]);
                                                     setChatInput('');
                                                     announce('Conversation cleared.');
@@ -3065,7 +3080,12 @@ export default function StaffDashboard() {
                                                 onClick={async () => {
                                                     if (selectedRequest.legal_hold !== true) {
                                                         // Show confirmation before placing on legal hold
-                                                        if (window.confirm('Place this request under Legal Hold?\n\nThis will prevent the record from being archived or deleted by the retention policy.\n\nContinue?')) {
+                                                        if (await dialog.confirm({
+                                                            title: 'Place this request under legal hold?',
+                                                            message: 'The retention policy will not archive or delete this record while the hold is on.',
+                                                            variant: 'warning',
+                                                            confirmText: 'Place hold',
+                                                        })) {
                                                             try {
                                                                 const updated = await api.updateRequest(selectedRequest.service_request_id, {
                                                                     legal_hold: true
@@ -3134,11 +3154,13 @@ export default function StaffDashboard() {
                                             aria-pressed={selectedRequest.public_archived === true}
                                             onClick={async () => {
                                                 const nowArchived = selectedRequest.public_archived !== true;
-                                                if (nowArchived && !window.confirm(
-                                                    'Archive this report from public view?\n\n' +
-                                                    'It comes off the public tracker and map right away. ' +
-                                                    'Nothing is deleted: residents with the link can still see it, and it stays in research exports.'
-                                                )) return;
+                                                if (nowArchived && !await dialog.confirm({
+                                                    title: 'Archive this report from public view?',
+                                                    message: 'It comes off the public tracker and map right away. ' +
+                                                        'Nothing is deleted: residents with the link can still see it, and it stays in research exports.',
+                                                    variant: 'warning',
+                                                    confirmText: 'Archive',
+                                                })) return;
                                                 try {
                                                     const updated = await api.setPublicArchived(
                                                         selectedRequest.service_request_id, nowArchived);
@@ -4311,7 +4333,11 @@ export default function StaffDashboard() {
                                                 setCompletionPhotoUrl(result.url);
                                             } catch (err) {
                                                 console.error('Upload failed:', err);
-                                                alert("The photo didn't upload. Try again.");
+                                                void dialog.alert({
+                                                    title: "Photo didn't upload",
+                                                    message: 'The completion photo could not be uploaded. Try again.',
+                                                    variant: 'warning',
+                                                });
                                             }
                                         }
                                     }}

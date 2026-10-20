@@ -110,6 +110,7 @@ vi.mock('../services/api', () => {
 // Map canvases, the print window and the side panels are each covered by their
 // own suites; what is under test is the queue's own keyboard behaviour.
 vi.mock('../components/StaffDashboardMap', () => ({ default: () => null }));
+vi.mock('../components/DialogProvider', () => ({ useDialog: () => ({ confirm: async () => true, alert: async () => {} }) }));
 vi.mock('../components/RequestDetailMap', () => ({ default: () => null }));
 vi.mock('../components/SpatialBiasHeatmap', () => ({ default: () => null }));
 vi.mock('../components/PrintWorkOrder', () => ({ default: () => null }));

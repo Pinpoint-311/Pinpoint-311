@@ -4,6 +4,7 @@ import { render, screen, cleanup, fireEvent, within, act } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import BrandingSettings, { type BrandingForm } from './BrandingSettings';
+import { DialogProvider } from './DialogProvider';
 import { validateDomain, validateSocialUrl } from './brandingValidation';
 import adminConsoleSource from '../pages/AdminConsole.tsx?raw';
 
@@ -25,7 +26,11 @@ afterEach(() => {
 function Harness({ initial = {}, onSave = () => { } }: { initial?: BrandingForm; onSave?: () => void }) {
     const [form, setForm] = useState<BrandingForm>({ township_name: 'Springfield', hero_text: 'Hi', ...initial });
     const [loading, setLoading] = useState(false);
-    return <BrandingSettings form={form} setForm={setForm} onSave={onSave} isLoading={loading} setIsLoading={setLoading} />;
+    return (
+        <DialogProvider>
+            <BrandingSettings form={form} setForm={setForm} onSave={onSave} isLoading={loading} setIsLoading={setLoading} />
+        </DialogProvider>
+    );
 }
 
 describe('upload controls (2.1.1, 4.1.2)', () => {

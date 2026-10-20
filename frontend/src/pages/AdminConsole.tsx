@@ -328,6 +328,7 @@ export function ServiceCategoriesTab({ services, setServices, loadTabData, setSh
     handleEditService: (s: ServiceDefinition) => void;
     handleDeleteService: (id: number) => void;
 }) {
+    const dialog = useDialog();
     const sensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -375,7 +376,7 @@ export function ServiceCategoriesTab({ services, setServices, loadTabData, setSh
             }
         } catch (err) {
             console.error('Failed to apply icon suggestions:', err);
-            alert("Couldn't apply every suggested icon. Try again.");
+            void dialog.alert({ title: "Icons not all applied", message: "Couldn't apply every suggested icon. Try again.", variant: 'warning' });
         } finally {
             setApplyingIcons(false);
             loadTabData();
@@ -776,7 +777,7 @@ export default function AdminConsole() {
             setEditingUser(null);
             loadTabData();
         } catch (err: any) {
-            alert(err?.message || 'Could not save changes');
+            void dialog.alert({ title: "Changes not saved", message: err?.message || 'Could not save changes.', variant: 'warning' });
         }
     };
 
@@ -1265,11 +1266,11 @@ export default function AdminConsole() {
             setOsmSearchResults(response.results);
 
             if (response.results.length === 0) {
-                alert("No matching municipalities found. Try a different search term.");
+                void dialog.alert({ title: "No matches found", message: "No matching municipalities found. Try a different search term.", variant: 'default' });
             }
         } catch (err) {
             console.error('OSM search failed:', err);
-            alert("Municipality search failed. Try again.");
+            void dialog.alert({ title: "Search didn't work", message: "The municipality search failed. Try again.", variant: 'warning' });
         } finally {
             setIsSearchingTownship(false);
         }
@@ -1292,7 +1293,7 @@ export default function AdminConsole() {
             }
 
             if (!geojson) {
-                alert("No boundary data available for this location.");
+                void dialog.alert({ title: "No boundary available", message: "There is no boundary data for this location.", variant: 'warning' });
                 return;
             }
 
@@ -1308,7 +1309,7 @@ export default function AdminConsole() {
             setTimeout(() => setSaveMessage(null), 3000);
         } catch (err) {
             console.error('Failed to fetch boundary:', err);
-            alert("Couldn't fetch a boundary for this location.");
+            void dialog.alert({ title: "Boundary not fetched", message: "Couldn't fetch a boundary for this location. Try again.", variant: 'warning' });
         } finally {
             setIsFetchingBoundary(false);
         }
@@ -1336,7 +1337,7 @@ export default function AdminConsole() {
             loadTabData();
         } catch (err: any) {
             console.error('Failed to create user:', err);
-            alert(err.message || 'Failed to create user');
+            void dialog.alert({ title: "User not created", message: err.message || 'The user could not be created.', variant: 'warning' });
         }
     };
 
@@ -1527,7 +1528,7 @@ export default function AdminConsole() {
             setTimeout(() => setSaveMessage(''), 3000);
         } catch (err: any) {
             console.error('Failed to update service:', err);
-            alert(err.message || 'Failed to update service');
+            void dialog.alert({ title: "Service not updated", message: err.message || 'The service could not be updated.', variant: 'warning' });
         }
     };
 
@@ -1548,7 +1549,7 @@ export default function AdminConsole() {
             console.error('Failed to save department:', err);
             // Said, not swallowed: a rejected save used to leave the modal
             // open with no sign anything had gone wrong.
-            alert(err?.message || "Couldn't save the department. Check the name and routing email.");
+            void dialog.alert({ title: "Department not saved", message: err?.message || "Couldn't save the department. Check the name and routing email.", variant: 'warning' });
         }
     };
 
@@ -2545,14 +2546,14 @@ export default function AdminConsole() {
                                                                 variant="ghost"
                                                                 aria-label="Clear municipality boundary"
                                                                 onClick={async () => {
-                                                                    if (confirm('Are you sure you want to clear the municipality boundary?')) {
+                                                                    if (await dialog.confirm({ title: 'Clear the municipality boundary?', message: 'The saved boundary will be removed from the map settings.', variant: 'danger', confirmText: 'Clear' })) {
                                                                         try {
                                                                             await api.saveTownshipBoundary({});
                                                                             setTownshipBoundary(null);
                                                                             setSaveMessage('Boundary cleared');
                                                                             setTimeout(() => setSaveMessage(null), 3000);
                                                                         } catch (err) {
-                                                                            alert("Failed to clear boundary");
+                                                                            void dialog.alert({ title: "Boundary not cleared", message: "The boundary could not be cleared. Try again.", variant: 'warning' });
                                                                         }
                                                                     }
                                                                 }}
@@ -2692,7 +2693,7 @@ export default function AdminConsole() {
                                                             setTimeout(() => setSaveMessage(null), 3000);
                                                         } catch (err) {
                                                             console.error('Failed to upload GeoJSON:', err);
-                                                            alert("Failed to upload GeoJSON. Make sure the file is valid JSON.");
+                                                            void dialog.alert({ title: "Upload didn't work", message: "The GeoJSON file could not be uploaded. Make sure it is valid JSON.", variant: 'warning' });
                                                         }
                                                         e.target.value = '';
                                                     }}
@@ -2863,7 +2864,7 @@ export default function AdminConsole() {
                                                                     </button>
                                                                     <button
                                                                         onClick={async () => {
-                                                                            if (!confirm(`Delete layer "${layer.name}"?`)) return;
+                                                                            if (!await dialog.confirm({ title: 'Delete this layer?', message: `The layer "${layer.name}" will be removed from the map.`, variant: 'danger', confirmText: 'Delete' })) return;
                                                                             try {
                                                                                 await api.deleteMapLayer(layer.id);
                                                                                 loadTabData();
@@ -3040,14 +3041,14 @@ export default function AdminConsole() {
                                                         </p>
                                                         <button
                                                             onClick={async () => {
-                                                                if (window.confirm(`Restore request ${req.service_request_id}? This will make it visible to staff again.`)) {
+                                                                if (await dialog.confirm({ title: 'Restore this request?', message: `Request ${req.service_request_id} will be visible to staff again.`, variant: 'warning', confirmText: 'Restore' })) {
                                                                     try {
                                                                         await api.restoreRequest(req.service_request_id);
                                                                         // Remove from deleted list
                                                                         setDeletedRequests(prev => prev.filter(r => r.id !== req.id));
                                                                     } catch (err) {
                                                                         console.error('Failed to restore:', err);
-                                                                        alert("Failed to restore request");
+                                                                        void dialog.alert({ title: "Request not restored", message: "The request could not be restored. Try again.", variant: 'warning' });
                                                                     }
                                                                 }
                                                             }}
@@ -3417,12 +3418,12 @@ export default function AdminConsole() {
                                             <div className="flex gap-3">
                                                 <Button
                                                     onClick={async () => {
-                                                        if (!confirm('Create a new database backup now?')) return;
+                                                        if (!await dialog.confirm({ title: 'Create a backup now?', message: 'A new database backup will be created now.', confirmText: 'Create backup' })) return;
                                                         setIsCreatingBackup(true);
                                                         try {
                                                             const result = await api.createBackup();
                                                             if (result.status === 'success') {
-                                                                alert(`Backup created: ${result.backup_name}`);
+                                                                void dialog.alert({ title: "Backup created", message: `Saved as ${result.backup_name}.`, variant: 'info' });
                                                                 // Refresh list
                                                                 const list = await api.listBackups();
                                                                 setBackups(list.backups || []);
@@ -3430,7 +3431,7 @@ export default function AdminConsole() {
                                                                 setBackupStatus(status);
                                                             }
                                                         } catch (err) {
-                                                            alert('Backup failed: ' + (err as Error).message);
+                                                            void dialog.alert({ title: "Backup didn't finish", message: (err as Error).message || 'The backup failed. Try again.', variant: 'warning' });
                                                         } finally {
                                                             setIsCreatingBackup(false);
                                                         }
@@ -4878,7 +4879,7 @@ export default function AdminConsole() {
                         e.preventDefault();
                         const isPoint = newLayer.layer_type === 'point';
                         if (!newLayer.name || (isPoint ? !(pointFile || editingLayer) : !newLayer.geojson)) {
-                            alert("Enter a name and upload a GeoJSON file.");
+                            void dialog.alert({ title: "Layer details missing", message: "Enter a name and upload a GeoJSON file.", variant: 'warning' });
                             return;
                         }
                         if (isPoint) {
@@ -4922,7 +4923,7 @@ export default function AdminConsole() {
                                 setTimeout(() => setSaveMessage(null), 6000);
                             } catch (err: any) {
                                 console.error('Failed to save layer:', err);
-                                alert(err.message || 'Failed to save layer');
+                                void dialog.alert({ title: "Layer not saved", message: err.message || 'The layer could not be saved.', variant: 'warning' });
                             } finally {
                                 setPointProgress(null);
                                 setLayerUploadBusy(false);
@@ -4969,7 +4970,7 @@ export default function AdminConsole() {
                             setTimeout(() => setSaveMessage(null), 3000);
                         } catch (err: any) {
                             console.error('Failed to save layer:', err);
-                            alert(err.message || 'Failed to save layer');
+                            void dialog.alert({ title: "Layer not saved", message: err.message || 'The layer could not be saved.', variant: 'warning' });
                         }
                     }}
                     className="space-y-4"
@@ -5143,11 +5144,11 @@ export default function AdminConsole() {
                                                                 setNominatimResults([]);
                                                                 setNominatimSearch('');
                                                             } else {
-                                                                alert("Could not fetch boundary for this location");
+                                                                void dialog.alert({ title: "No boundary available", message: "Couldn't fetch a boundary for this location.", variant: 'warning' });
                                                             }
                                                         } catch (err) {
                                                             console.error('Failed to fetch boundary:', err);
-                                                            alert("Failed to fetch boundary");
+                                                            void dialog.alert({ title: "Boundary not fetched", message: "The boundary could not be fetched. Try again.", variant: 'warning' });
                                                         } finally {
                                                             setIsSearchingNominatim(false);
                                                         }
@@ -5190,7 +5191,7 @@ export default function AdminConsole() {
                                             }
                                             setNewLayer(p => ({ ...p, geojson }));
                                         } catch (err) {
-                                            alert("Failed to parse GeoJSON file");
+                                            void dialog.alert({ title: "File not readable", message: "That file could not be read as GeoJSON.", variant: 'warning' });
                                         }
                                         e.target.value = '';
                                     }}
