@@ -2901,6 +2901,10 @@ export interface RedirectPoint {
     lat: number; lng: number;
     agency: string; road: string | null; service: string | null;
     kind: 'road_based' | 'category' | string; contacted: boolean;
+    /** ISO time the visit was first recorded. */
+    when: string | null;
+    ended_by: 'left' | 'back' | 'contact' | 'filed' | 'submit_refused' | string | null;
+    contact_kind: 'phone' | 'email' | 'url' | null;
 }
 
 export interface RedirectStatistics {

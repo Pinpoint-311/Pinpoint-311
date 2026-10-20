@@ -29,6 +29,7 @@ vi.mock('../maps', () => {
         addCanvasOverlay: () => ({ remove: () => { } }),
         fitBounds: () => { },
         destroy: () => { },
+        on: () => () => { },
     };
     return {
         createMap: vi.fn(async () => renderer),
@@ -38,6 +39,8 @@ vi.mock('../maps', () => {
         hasMapCredential: () => true,
         popupRoot: () => document.createElement('div'),
         puckIcon: (options: any) => ({ type: 'image', url: 'data:,', width: 1, height: 1, ...options }),
+        preferredBaseMap: () => 'hybrid',
+        rememberBaseMap: () => { },
     };
 });
 

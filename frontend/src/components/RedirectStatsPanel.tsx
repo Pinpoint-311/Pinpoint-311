@@ -6,12 +6,18 @@ import {
     boundsOfPoints,
     CONTINENTAL_US_CENTER,
     createMap,
+    el,
     hasMapCredential,
+    popupRoot,
+    preferredBaseMap,
     puckIcon,
+    rememberBaseMap,
     type MapProviderConfig,
     type MapRenderer,
     type MarkerLayer,
+    type PopupHandle,
 } from '../maps';
+import type { RedirectPoint } from '../services/api';
 
 /* Residents the town pointed to another agency instead of taking a report.
  *
@@ -133,6 +139,59 @@ function ExportForm({ days, agencies, onClose }: { days: number; agencies: strin
     );
 }
 
+const ENDED: Record<string, string> = {
+    left: 'Left the page',
+    back: 'Went back to choose again',
+    contact: "Used the agency's contact details",
+    submit_refused: 'Submit was refused',
+};
+const CONTACT_BY: Record<string, string> = { phone: 'by phone', email: 'by email', url: 'on their website' };
+
+/** Everything recorded about one redirect, in the staff map's popup style. */
+export function redirectPopup(p: RedirectPoint, color: string): HTMLElement {
+    const when = p.when ? new Date(p.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
+    const row = (label: string, value: string | null | undefined) => value ? el('div', {
+        style: 'display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-top:1px solid #eef0f4; font-size:12px;',
+        children: [
+            el('span', { style: 'color:#6b7280;', text: label }),
+            el('span', { style: 'color:#111827; font-weight:600; text-align:right;', text: value }),
+        ],
+    }) : null;
+    const contacted = p.contacted
+        ? `Yes${p.contact_kind && CONTACT_BY[p.contact_kind] ? `, ${CONTACT_BY[p.contact_kind]}` : ''}`
+        : 'No';
+    return popupRoot('padding: 14px 16px; min-width: 230px; max-width: 290px;', [
+        el('div', {
+            style: 'display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;',
+            children: [
+                el('span', {
+                    style: 'display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#374151;',
+                    children: [
+                        el('span', { style: `width:9px; height:9px; border-radius:9999px; background:${color}; display:inline-block;` }),
+                        p.agency,
+                    ],
+                }),
+                el('span', {
+                    style: `font-size:10px; padding:3px 8px; border-radius:9999px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; ${p.contacted ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;'}`,
+                    text: p.contacted ? 'Contacted' : 'Not contacted',
+                }),
+            ],
+        }),
+        el('h3', { style: 'margin:0 0 2px 0; font-size:15px; font-weight:700; color:#111827;', text: p.road || p.service || 'Redirect' }),
+        el('p', {
+            style: 'margin:0 0 8px 0; font-size:12px; color:#6b7280;',
+            text: p.kind === 'category' ? 'The whole category is handled by this agency' : "This road belongs to this agency",
+        }),
+        // The heading is the road (or, for a whole category, the category);
+        // it is not repeated as a row.
+        p.road ? row('Category', p.service) : null,
+        row('When', when),
+        row('Contacted the agency', contacted),
+        row('How the visit ended', p.ended_by ? (ENDED[p.ended_by] || p.ended_by) : null),
+        el('p', { style: 'margin:8px 0 0 0; font-size:11px; color:#9ca3af;', text: 'Not a request: nothing about the resident is kept.' }),
+    ]);
+}
+
 function RedirectMap({ stats, colorOf, config, center }: {
     stats: RedirectStatistics; colorOf: (agency: string) => string;
     config: MapProviderConfig | null; center?: { lat: number; lng: number };
@@ -140,6 +199,7 @@ function RedirectMap({ stats, colorOf, config, center }: {
     const ref = useRef<HTMLDivElement>(null);
     const rendererRef = useRef<MapRenderer | null>(null);
     const layerRef = useRef<MarkerLayer | null>(null);
+    const popupRef = useRef<PopupHandle | null>(null);
     const [ready, setReady] = useState(false);
     const usable = !!config && hasMapCredential(config);
 
@@ -148,14 +208,25 @@ function RedirectMap({ stats, colorOf, config, center }: {
         let cancelled = false;
         createMap(ref.current, config, {
             center: center || CONTINENTAL_US_CENTER, zoom: 12,
-            controls: { zoom: { enabled: true }, fullscreen: { enabled: true }, baseMapSwitcher: { enabled: false }, streetView: { enabled: false } },
+            // Satellite like the staff map, or whatever was last chosen.
+            baseMapType: preferredBaseMap(),
+            controls: {
+                zoom: { enabled: true }, fullscreen: { enabled: true }, streetView: { enabled: false },
+                baseMapSwitcher: { enabled: true, position: 'top-left', types: ['roadmap', 'satellite', 'hybrid'] },
+            },
             colorScheme: 'dark',
         }).then(r => {
             if (cancelled) { r.destroy(); return; }
             rendererRef.current = r;
+            popupRef.current = r.createPopup();
+            r.on('basemaptypechange', ({ type }) => rememberBaseMap(type));
             setReady(true);
         }).catch(() => undefined);
-        return () => { cancelled = true; layerRef.current?.remove(); rendererRef.current?.destroy(); rendererRef.current = null; };
+        return () => {
+            cancelled = true;
+            popupRef.current?.remove(); popupRef.current = null;
+            layerRef.current?.remove(); rendererRef.current?.destroy(); rendererRef.current = null;
+        };
     }, [usable, config, center]);
 
     useEffect(() => {
@@ -171,6 +242,12 @@ function RedirectMap({ stats, colorOf, config, center }: {
                 // same convention as the legend above the map.
                 icon: puckIcon({ fill: color, stroke: p.contacted ? '#ffffff' : color, size: 14, strokeWidth: p.contacted ? 3 : 1 }),
                 title: `${p.road || p.service || 'Redirect'} · ${p.agency}${p.contacted ? ' · contacted' : ''}`,
+                onClick: (_e: unknown, marker: Parameters<PopupHandle['openAt']>[0]) => {
+                    const popup = popupRef.current;
+                    if (!popup) return;
+                    popup.setContent(redirectPopup(p, color));
+                    popup.openAt(marker);
+                },
             };
         }));
         layerRef.current = layer;

@@ -7,6 +7,7 @@
 export * from './types';
 export * from './geo';
 export * from './popup';
+export { preferredBaseMap, rememberBaseMap, DEFAULT_BASEMAP } from './basemapPreference';
 export { createMap, createGeocoder, chainGeocoders, loadMapProvider, availableMapProviders, isMapProviderId } from './registry';
 export {
     resolveMapProviderConfig,

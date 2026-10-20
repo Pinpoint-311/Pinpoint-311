@@ -88,6 +88,10 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
                 "lat": round(r.lat, 5), "lng": round(r.long, 5),
                 "agency": agency, "road": r.road_name, "service": r.service_name,
                 "kind": r.block_type, "contacted": bool(r.contacted),
+                # For the pin's popup: when, how the visit ended, and how the
+                # resident got in touch. Nothing about the resident.
+                "when": r.created_at.astimezone(timezone.utc).isoformat() if r.created_at else None,
+                "ended_by": r.ended_by, "contact_kind": r.contact_kind,
             })
 
     # Every week in the window, zeros included: a gap is information.

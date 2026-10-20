@@ -107,6 +107,8 @@ async def test_the_statistics_group_roads_under_their_agency(db, monkeypatch):
     assert top["label"] == "NJDOT" and top["count"] == 3 and top["contacted"] == 1
     assert top["roads"] == [{"label": "Route 72", "count": 2}, {"label": "US 9", "count": 1}]
     assert len(stats["points"]) == 4 and sum(w["count"] for w in stats["trend"]) == 4
+    called = [p for p in stats["points"] if p["contacted"]]
+    assert called and called[0]["contact_kind"] == "phone" and called[0]["ended_by"] == "contact" and called[0]["when"]
 
     csv_text = await redirect_stats.redirect_csv(db, 30, agency="Ocean County")
     lines = csv_text.strip().splitlines()

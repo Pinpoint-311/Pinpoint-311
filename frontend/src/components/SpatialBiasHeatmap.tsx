@@ -15,6 +15,8 @@ import {
     hasMapCredential,
     popupRoot,
     puckIcon,
+    preferredBaseMap,
+    rememberBaseMap,
 } from '../maps';
 
 interface SpatialBiasHeatmapProps {
@@ -415,8 +417,11 @@ export default function SpatialBiasHeatmap({
         createMap(container, config, {
             center: defaultCenter || CONTINENTAL_US_CENTER,
             zoom: 13,
+            // The staff map's satellite (or whatever was last chosen), so the
+            // two read as the same place.
+            baseMapType: preferredBaseMap(),
             controls: {
-                baseMapSwitcher: { enabled: true, position: 'top-left' },
+                baseMapSwitcher: { enabled: true, position: 'top-left', types: ['roadmap', 'satellite', 'hybrid'] },
                 zoom: { enabled: true },
                 fullscreen: { enabled: true },
                 streetView: { enabled: false },
@@ -431,6 +436,7 @@ export default function SpatialBiasHeatmap({
                 if (cancelled) { renderer.destroy(); return; }
                 rendererRef.current = renderer;
                 popupRef.current = renderer.createPopup();
+                renderer.on('basemaptypechange', ({ type }) => rememberBaseMap(type));
                 setCanDrawHeat(renderer.capabilities.canvasOverlay);
                 setIsLoading(false);
                 setMapReady(true);

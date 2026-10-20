@@ -25,8 +25,7 @@ import {
     hasMapCredential,
     puckIcon,
     el,
-    popupRoot,
-} from '../maps';
+    popupRoot, preferredBaseMap, rememberBaseMap } from '../maps';
 
 interface StaffDashboardMapProps {
     /**
@@ -369,7 +368,9 @@ export default function StaffDashboardMap({
                     {
                         center: defaultCenter,
                         zoom: defaultZoom,
-                        baseMapType: 'hybrid', // Satellite with labels
+                        // Satellite with labels, or whatever this person last
+                        // chose here or on a Statistics map (basemapPreference).
+                        baseMapType: preferredBaseMap(),
                         // Tilt/heading only take effect on providers rendering a
                         // vector basemap, which is what styleId selects.
                         tilt: config.styleId ? 45 : undefined,
@@ -403,7 +404,10 @@ export default function StaffDashboardMap({
                 layerMarkerLayerRef.current = map.createMarkerLayer();
 
                 // Track map type changes for panel styling
-                map.on('basemaptypechange', ({ type }) => setMapType(type || 'hybrid'));
+                map.on('basemaptypechange', ({ type }) => {
+                    setMapType(type || 'hybrid');
+                    rememberBaseMap(type);
+                });
 
                 // Render township boundary and fit to it
                 if (townshipBoundary) {
