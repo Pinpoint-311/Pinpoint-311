@@ -21,6 +21,36 @@ const defaultSettings: SystemSettings = {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
+/** The icon index.html ships with, used until a town uploads its own. */
+export const DEFAULT_FAVICON = '/pinpoint311_icon.png';
+
+/**
+ * Point the page's icon links at the town's favicon (Branding > Favicon).
+ *
+ * The upload was stored, served and returned in the public settings, but
+ * nothing applied it: index.html hard-codes the Pinpoint icon, so every town's
+ * browser tab and home-screen shortcut showed ours. Only a same-site path or
+ * an https URL is used; anything else, or an empty setting, restores the default.
+ */
+export function applyFavicon(url: string | null | undefined, doc: Document = document): void {
+    const value = (url || '').trim();
+    const href = value.startsWith('/') && !value.startsWith('//') || value.startsWith('https://')
+        ? value : DEFAULT_FAVICON;
+    const ext = href.split('?')[0].split('.').pop()?.toLowerCase();
+    const type = ext === 'svg' ? 'image/svg+xml' : ext === 'ico' ? 'image/x-icon'
+        : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : 'image/png';
+    for (const rel of ['icon', 'apple-touch-icon']) {
+        let link = doc.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+        if (!link) {
+            link = doc.createElement('link');
+            link.rel = rel;
+            doc.head.appendChild(link);
+        }
+        if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+        if (rel === 'icon') link.type = type;
+    }
+}
+
 export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [settings, setSettings] = useState<SystemSettings | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -35,6 +65,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
             // Update primary color CSS variable
             document.documentElement.style.setProperty('--primary', data.primary_color);
+
+            applyFavicon(data.favicon_url);
         } catch {
             setSettings(defaultSettings);
         } finally {
