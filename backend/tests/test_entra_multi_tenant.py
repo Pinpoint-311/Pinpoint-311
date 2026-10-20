@@ -144,3 +144,20 @@ async def test_resolve_marks_organizations_as_multi_tenant(monkeypatch):
     assert cfg["multi_tenant"] and cfg["allowed_tenants"] == {TOWN, SCHOOL}
     values["ENTRA_TENANT_ID"] = TOWN
     assert not (await identity.resolve_identity_config())["multi_tenant"]
+
+
+@pytest.mark.asyncio
+async def test_an_expired_sign_in_link_lands_on_the_sign_in_page(monkeypatch):
+    """The browser arrives at the callback straight from Microsoft; a JSON body
+    there is all a person would see."""
+    from types import SimpleNamespace
+    from app.api import auth
+    from app.services import login_state
+
+    async def _consume(state):
+        return None
+    monkeypatch.setattr(login_state, "consume", _consume)
+    resp = await auth.auth0_callback(SimpleNamespace(client=None, headers={}), state="old", code="c",
+                                     error=None, error_description=None, db=None)
+    assert resp.status_code == 302
+    assert resp.headers["location"].startswith("/login?error=")

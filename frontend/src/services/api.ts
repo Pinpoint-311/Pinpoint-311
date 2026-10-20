@@ -26,6 +26,27 @@ import type {
     CurrentVersion, NewUpgradeRequest, UpdaterRelease, UpdaterState, UpdaterTokenRecord, UpgradeRequestRecord,
 } from './upgradeTypes';
 
+/** What to tell a person when the server could not be reached at all. */
+export const NETWORK_FAILURE_MESSAGE =
+    "Can't reach the server. Check your connection and try again.";
+
+/**
+ * A sentence for an error response that carried no message of its own: a
+ * proxy's HTML page while the server restarts, a size limit, a rate limit.
+ * These used to surface as "Request failed" or a JSON parse error.
+ */
+export function friendlyHttpMessage(status: number): string {
+    if (status === 413) return 'That file is too large to upload.';
+    if (status === 429) return 'Too many requests in a short time. Wait a minute and try again.';
+    if (status === 502 || status === 503 || status === 504) {
+        return 'The server is restarting or busy. Wait a moment and try again.';
+    }
+    if (status >= 500) return "Something went wrong on the server. Try again, and if it keeps happening, tell your administrator.";
+    if (status === 404) return "That item couldn't be found. It may have been removed.";
+    if (status === 403) return "You don't have permission to do that.";
+    return "That didn't work. Try again.";
+}
+
 const API_BASE = '/api';
 
 /**
@@ -430,10 +451,18 @@ class ApiClient {
         // out. See the 401 branch below.
         const sentWithToken = !!this.token;
 
-        const response = await fetch(`${API_BASE}${endpoint}`, {
-            ...options,
-            headers,
-        });
+        let response: Response;
+        try {
+            response = await fetch(`${API_BASE}${endpoint}`, {
+                ...options,
+                headers,
+            });
+        } catch (err) {
+            // The browser's own wording ("Failed to fetch", "NetworkError when
+            // attempting to fetch resource") reached people verbatim.
+            if ((err as Error)?.name === 'AbortError') throw err;
+            throw Object.assign(new Error(NETWORK_FAILURE_MESSAGE), { status: 0 });
+        }
 
         if (!response.ok) {
             // Auto-logout on session expiry (401) -- but only for a request
@@ -457,7 +486,9 @@ class ApiClient {
             if (response.status === 401 && this.onUnauthorized && sentWithToken) {
                 this.onUnauthorized();
             }
-            const error = await response.json().catch(() => ({ detail: 'Request failed' }));
+            // A proxy's HTML error page, or an empty body, says nothing a
+            // person can use; the status does.
+            const error = await response.json().catch(() => ({ detail: friendlyHttpMessage(response.status) }));
             // Handle FastAPI validation errors (422)
             if (error.detail && Array.isArray(error.detail)) {
                 const messages = error.detail.map((e: any) => e.msg || e.message || JSON.stringify(e)).join(', ');
@@ -465,7 +496,7 @@ class ApiClient {
             }
             const failure = new Error(
                 (typeof error.detail === 'string' ? error.detail : error.detail?.message)
-                || error.message || 'Request failed',
+                || error.message || friendlyHttpMessage(response.status),
             ) as Error & { detail?: any; status?: number };
             // The structured body, for callers that branch on it. Several
             // endpoints answer 409 with an object -- a jurisdiction redirect, a

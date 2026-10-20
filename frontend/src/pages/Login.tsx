@@ -94,7 +94,9 @@ export default function Login() {
         } else if (urlError) {
             // Keep the error in the URL so it's resilient to refreshes, 
             // and simply display it in the UI.
-            setError(decodeURIComponent(urlError.replace(/\+/g, ' ')));
+            // searchParams has already decoded it; decoding again threw on any
+            // message containing a literal "%" and blanked the sign-in page.
+            setError(urlError);
         }
     }, [searchParams, setToken]);
 

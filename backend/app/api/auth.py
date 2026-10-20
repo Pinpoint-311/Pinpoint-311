@@ -603,9 +603,13 @@ async def auth0_callback(
     # Verify state token
     redirect_uri = await login_state.consume(state)
     if not redirect_uri:
-        raise HTTPException(
-            status_code=400,
-            detail="This sign-in link is no longer valid. Start signing in again."
+        # The browser lands here straight from the identity provider: a JSON
+        # error body is all a person would see. The sign-in page on this same
+        # site shows the reason properly (a back button, a retry, one sentence).
+        return RedirectResponse(
+            url="/login?error=" + urllib.parse.quote(
+                "That sign-in link has expired or was already used. Sign in again."),
+            status_code=302,
         )
         
     # Handle Auth0 errors (user cancellation, access denied, etc.)
@@ -763,8 +767,6 @@ async def auth0_callback(
         )
     
     except HTTPException as e:
-        if e.status_code not in (401, 403):
-            raise
         # A refused token (wrong organization, personal account, expired) was
         # raised to the browser as bare JSON on the callback URL. Send the
         # person back to sign-in with the reason, and keep it in the audit log.
@@ -792,7 +794,12 @@ async def auth0_callback(
             user_agent=user_agent,
             failure_reason=f"Authentication error: {str(e)}"
         )
-        raise HTTPException(status_code=401, detail="Authentication failed")
+        redirect_uri = _sanitize_redirect_uri(redirect_uri)
+        return RedirectResponse(
+            url=f"{redirect_uri}?error=" + urllib.parse.quote(
+                "Sign-in didn't complete. Try again, and if it keeps failing tell your administrator."),
+            status_code=302,
+        )
 
 
 class LoginCodeExchange(BaseModel):
