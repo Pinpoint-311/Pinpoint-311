@@ -17,7 +17,11 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is f6b8d0a2c4e7 (audit_log_outlives_its_user) -- drops the foreign key
+# Head is a7c9e1b3d5f8 (redirect_visits) -- four columns on blocked_request_log,
+# nullable or with a server default, and an index. Expand: the floor is its
+# parent, f6b8d0a2c4e7.
+#
+# Before that, head was f6b8d0a2c4e7 (audit_log_outlives_its_user) -- drops the foreign key
 # from audit_logs.user_id to users. Relaxing a constraint loses nothing and the
 # previous build runs unchanged: expand, so the floor is its parent,
 # e3a5c7d9f1b2.
@@ -75,4 +79,4 @@
 # contract migrations (retire_hard_delete, drop_dead_documents_pushed_flag, the
 # NOT NULL on retention state) that this build genuinely cannot start against --
 # so the declared floor was claiming compatibility the image does not have.
-e3a5c7d9f1b2
+f6b8d0a2c4e7

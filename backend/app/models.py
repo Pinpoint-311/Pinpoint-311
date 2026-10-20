@@ -1,4 +1,5 @@
 from sqlalchemy import BigInteger, Column, Integer, String, DateTime, ForeignKey, JSON, Float, Text, Boolean, Table, UniqueConstraint, CheckConstraint, Index, event, select
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import relationship
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.sql import func
@@ -1563,6 +1564,17 @@ class BlockedRequestLog(Base):
     lat = Column(Float)
     long = Column(Float)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # One row per portal visit (a resident choosing a category and placing a
+    # pin), holding where that visit ENDED: the portal reports the pin showing
+    # when the person leaves, goes back or contacts the agency, so dragging a
+    # pin across three county roads is one redirect, and moving it onto a town
+    # road and filing is none. Null for a refused submission (the API path).
+    visit_id = Column(String(64), index=True)
+    # How the visit ended: "left", "back", "contact" or "submit_refused".
+    ended_by = Column(String(20))
+    # The resident pressed one of the agency's phone, email or website links.
+    contacted = Column(Boolean, nullable=False, server_default=sa_false(), default=False)
+    contact_kind = Column(String(10))
 
 
 class ConnectorHealth(Base):

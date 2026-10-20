@@ -166,6 +166,7 @@ async def record(
             block_type=decision.block_type,
             lat=lat,
             long=lng,
+            ended_by="submit_refused",
         ))
         await db.commit()
     except Exception as exc:
@@ -174,3 +175,78 @@ async def record(
             await db.rollback()
         except Exception:
             pass
+
+
+# ------------------------------------------------------------- portal visits
+
+VISIT_ENDINGS = ("left", "back", "contact", "filed")
+CONTACT_KINDS = ("phone", "email", "url")
+
+
+async def record_visit_end(
+    db: AsyncSession,
+    *,
+    visit_id: str,
+    service: ServiceDefinition,
+    lat: Optional[float],
+    lng: Optional[float],
+    ended_by: str,
+    contact_kind: Optional[str] = None,
+) -> bool:
+    """Keep one row per portal visit, describing where it ended. True if counted.
+
+    The portal shows a redirect as soon as a pin lands on another agency's road
+    and does not let the resident submit there, so counting refused submissions
+    (record() above) counted almost nothing. Instead the portal reports the pin
+    that was showing whenever a visit ends -- the tab hidden or closed, Back,
+    a click on the agency's phone, email or website, or a report filed -- and
+    the LAST report for a visit wins:
+
+      * blocked there  -> this visit is a redirect (one row, updated in place);
+      * not blocked, or a report was filed -> it was not; any row for the visit
+        is removed. Dragging a pin across three county roads and onto a town
+        road, then filing, counts as nothing.
+
+    The decision is re-made here from the pin, never taken from the browser, so
+    the agency and road recorded are the town's own rules. A contact click is
+    sticky: once a visit contacted the agency it stays marked.
+    """
+    from sqlalchemy import delete, select as _select
+
+    decision = NOT_BLOCKED if ended_by == "filed" else await evaluate(db, service, lat, lng)
+    existing = (await db.execute(
+        _select(BlockedRequestLog).where(BlockedRequestLog.visit_id == visit_id)
+        .order_by(BlockedRequestLog.id))).scalars().all()
+    try:
+        if not decision.blocked:
+            if existing:
+                await db.execute(delete(BlockedRequestLog).where(BlockedRequestLog.visit_id == visit_id))
+                await db.commit()
+            return False
+
+        row = existing[0] if existing else BlockedRequestLog(visit_id=visit_id)
+        for extra in existing[1:]:
+            await db.delete(extra)
+        row.service_code = service.service_code
+        row.service_name = service.service_name
+        row.jurisdiction_name = decision.jurisdiction
+        row.road_name = decision.road_name
+        row.block_type = decision.block_type
+        # A whole-category redirect is not about a place; keep the pin anyway
+        # if there was one, it is where the resident was standing.
+        row.lat, row.long = lat, lng
+        row.ended_by = ended_by
+        if ended_by == "contact":
+            row.contacted = True
+            row.contact_kind = contact_kind if contact_kind in CONTACT_KINDS else None
+        if not existing:
+            db.add(row)
+        await db.commit()
+        return True
+    except Exception as exc:  # never an error page for a resident walking away
+        logger.warning("could not record a redirect visit: %s", exc)
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        return False

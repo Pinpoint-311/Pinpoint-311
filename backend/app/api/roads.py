@@ -11,8 +11,9 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from slowapi import Limiter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,11 +26,45 @@ from app.services.road_geometry import check_config, resolve_road
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+from app.core.client_ip import rate_limit_key  # noqa: E402
+limiter = Limiter(key_func=rate_limit_key)
+
 
 class RoadCheckRequest(BaseModel):
     service_code: str
     lat: Optional[float] = None
     long: Optional[float] = None
+
+
+class RedirectVisitEnd(BaseModel):
+    # Random per visit, made by the portal; letters, digits and dashes only.
+    visit_id: str = Field(..., min_length=8, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
+    service_code: str = Field(..., max_length=50)
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    long: Optional[float] = Field(None, ge=-180, le=180)
+    ended_by: str = Field(..., pattern=r"^(left|back|contact|filed)$")
+    contact_kind: Optional[str] = Field(None, pattern=r"^(phone|email|url)$")
+
+
+@router.post("/redirect-ended", status_code=204)
+@limiter.limit("30/minute")
+async def redirect_ended(request: Request, payload: RedirectVisitEnd, db: AsyncSession = Depends(get_db)):
+    """Where a resident's portal visit ended, for the redirect statistics.
+
+    Unauthenticated, like /road-check: the portal sends it as the visit ends
+    (often from navigator.sendBeacon while the page closes). It carries no
+    personal data, and the server re-decides whether the pin was redirected
+    rather than believing the browser. See road_blocking.record_visit_end.
+    """
+    service = (
+        await db.execute(select(ServiceDefinition).where(ServiceDefinition.service_code == payload.service_code))
+    ).scalar_one_or_none()
+    if service is not None:
+        await road_blocking.record_visit_end(
+            db, visit_id=payload.visit_id, service=service, lat=payload.lat, lng=payload.long,
+            ended_by=payload.ended_by, contact_kind=payload.contact_kind,
+        )
+    return None
 
 
 @router.post("/road-check")

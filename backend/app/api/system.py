@@ -6344,56 +6344,38 @@ async def get_redirected_statistics(
 
     Road-based redirects (this road belongs to someone else) and whole-category
     redirects (the whole service is handled elsewhere) are reported separately
-    because they mean different things to a clerk.
+    because they mean different things to a clerk. One row is one resident's
+    visit, counted where it ended (road_blocking.record_visit_end).
     """
-    # system.py imports datetime lazily per-function; do the same rather than
-    # adding a module-level import that the rest of the file does not expect.
-    from datetime import datetime, timedelta, timezone
-
-    from app.models import BlockedRequestLog
-
-    since = datetime.now(timezone.utc) - timedelta(days=days)
-
-    async def grouped(column):
-        rows = (
-            await db.execute(
-                select(column, func.count(BlockedRequestLog.id).label("count"))
-                .where(BlockedRequestLog.created_at >= since)
-                .group_by(column)
-                .order_by(func.count(BlockedRequestLog.id).desc())
-            )
-        ).all()
-        return [{"label": row[0] or "Unspecified", "count": row[1]} for row in rows]
-
+    from app.services.redirect_stats import redirect_statistics
     try:
-        total = (
-            await db.execute(
-                select(func.count(BlockedRequestLog.id)).where(BlockedRequestLog.created_at >= since)
-            )
-        ).scalar() or 0
-
-        by_type = {
-            row["label"]: row["count"] for row in await grouped(BlockedRequestLog.block_type)
-        }
-
-        return {
-            "days": days,
-            "total": total,
-            "road_based": by_type.get("road_based", 0),
-            "category": by_type.get("category", 0),
-            "by_jurisdiction": await grouped(BlockedRequestLog.jurisdiction_name),
-            # road_name is null for whole-category redirects, which is why this
-            # list will not sum to `total`.
-            "by_road": [
-                r for r in await grouped(BlockedRequestLog.road_name) if r["label"] != "Unspecified"
-            ],
-            "by_service": await grouped(BlockedRequestLog.service_name),
-        }
+        return await redirect_statistics(db, days)
     except Exception as e:
-        # A town that has never redirected anyone has no table rows and possibly
-        # no table yet; that is an empty report, not a failure.
         logger.info(f"Redirected statistics unavailable: {e}")
         return {
-            "days": days, "total": 0, "road_based": 0, "category": 0,
-            "by_jurisdiction": [], "by_road": [], "by_service": [],
+            "days": days, "total": 0, "road_based": 0, "category": 0, "contacted": 0,
+            "by_jurisdiction": [], "by_road": [], "by_service": [], "by_agency": [],
+            "trend": [], "points": [],
         }
+
+
+@router.get("/statistics/redirected.csv")
+async def export_redirected_statistics(
+    days: int = Query(90, ge=1, le=365),
+    agency: Optional[str] = Query(None, max_length=255),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_staff),
+):
+    """One row per redirected visit, for handing to the agency concerned.
+
+    Date, agency, road, category, kind, whether the resident used the agency's
+    contact details, and the pin rounded to about 10 m. Nothing about the
+    resident: none is stored.
+    """
+    from fastapi.responses import Response
+    from app.services.redirect_stats import redirect_csv
+    body = await redirect_csv(db, days, agency)
+    slug = "".join(c if c.isalnum() else "-" for c in (agency or ""))[:40].strip("-")
+    name = f"redirects-{slug}" if slug else "redirects"
+    return Response(content=body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}-{days}d.csv"'})
