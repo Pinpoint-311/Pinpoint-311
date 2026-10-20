@@ -668,11 +668,32 @@ async def auth0_callback(
         result = await db.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
         
+        binding = user_info.get("subject_binding")
+        if user and binding and (user.auth0_id or "").startswith("entra:") and user.auth0_id != binding:
+            # Multi-tenant Entra: this staff account was first claimed by a
+            # different organization or person. A matching address from
+            # another tenant is exactly the impersonation the binding exists
+            # to stop; an administrator can clear it if the person moved.
+            await AuditService.log_login_failed(
+                db=db,
+                username=email,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                reason="Account is linked to a different Microsoft organization or user"
+            )
+            redirect_uri = _sanitize_redirect_uri(redirect_uri)
+            return RedirectResponse(
+                url=f"{redirect_uri}?error=This+account+is+linked+to+a+different+Microsoft+account.+Ask+an+administrator.",
+                status_code=302
+            )
+
         if user:
             # Update user info from provider
             if user_info.get("name") and not user.full_name:
                 user.full_name = user_info["name"]
-            if user_info.get("sub"):
+            if binding:
+                user.auth0_id = binding
+            elif user_info.get("sub"):
                 user.auth0_id = user_info["sub"]
             await db.commit()
         else:
@@ -741,8 +762,25 @@ async def auth0_callback(
             status_code=302
         )
     
-    except HTTPException:
-        raise
+    except HTTPException as e:
+        if e.status_code not in (401, 403):
+            raise
+        # A refused token (wrong organization, personal account, expired) was
+        # raised to the browser as bare JSON on the callback URL. Send the
+        # person back to sign-in with the reason, and keep it in the audit log.
+        await AuditService.log_event(
+            db=db,
+            event_type="login_failed",
+            success=False,
+            ip_address=ip_address,
+            user_agent=user_agent,
+            failure_reason=f"Token refused: {e.detail}"
+        )
+        redirect_uri = _sanitize_redirect_uri(redirect_uri)
+        return RedirectResponse(
+            url=f"{redirect_uri}?error={urllib.parse.quote(str(e.detail))}",
+            status_code=302
+        )
     except Exception as e:
         logger.error(f"Auth0 callback failed: {str(e)}")
         # Log generic failure

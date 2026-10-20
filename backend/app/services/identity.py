@@ -15,6 +15,8 @@ production (token verification here is standards-based and unit-tested).
 import logging
 from typing import Any, Dict, Optional
 
+import re
+
 import httpx
 import jwt
 
@@ -117,10 +119,17 @@ async def resolve_identity_config(db=None) -> Optional[Dict[str, Any]]:
         if not all([tenant, cid, secret]):
             return None
         authority = (await get_secret("ENTRA_AUTHORITY")) or "login.microsoftonline.com"
+        tenant = tenant.strip()
+        allowed = (await get_secret("ENTRA_ALLOWED_TENANTS")) or ""
         return {
             "provider": "entra", "client_id": cid, "client_secret": secret,
             "issuer_base": f"https://{authority}/{tenant}/v2.0",
             "extra_authorize_params": {},
+            # "organizations" (or "common") lets people from other Microsoft
+            # 365 organizations sign in -- a pilot's partners, a school. See
+            # verify_oidc_token for what that changes about trusting a token.
+            "multi_tenant": tenant.lower() in MULTI_TENANT_SEGMENTS,
+            "allowed_tenants": {t.strip().lower() for t in allowed.split(",") if t.strip()},
         }
     if provider in ("okta", "oidc"):
         prefix = provider.upper()
@@ -179,6 +188,66 @@ async def get_oidc_metadata(config: Dict[str, Any]) -> Dict[str, Any]:
 def clear_discovery_cache():
     _discovery_cache.clear()
 
+
+
+# Entra authority segments that accept accounts from any organization.
+# "consumers" (personal accounts only) is not one: staff sign in with work or
+# school accounts.
+MULTI_TENANT_SEGMENTS = {"organizations", "common"}
+# The tenant every personal Microsoft account (outlook.com, live.com) signs in
+# through. "common" admits them; a 311 staff login is never one.
+MSA_CONSUMER_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad"
+_GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _check_multi_tenant(claims: Dict[str, Any], issuer_template: str, config: Dict[str, Any]) -> Dict[str, Any]:
+    """The checks a single-tenant issuer comparison does, for "organizations".
+
+    Discovery for /organizations/v2.0 names the issuer as a template,
+    https://login.microsoftonline.com/{tenantid}/v2.0, while every real token
+    names the tenant that signed in, so comparing the two literally refused
+    every sign-in ("Invalid token issuer"). The token's issuer must be that
+    template with its own `tid` -- the signature, already checked against
+    Microsoft's shared keys, is what makes `tid` trustworthy.
+
+    Then the part that matters for security. In one tenant, the directory's
+    admins are the town's admins. Across all of them, any organization's admin
+    -- including one somebody creates for free -- controls what their own
+    users' tokens say. Two consequences:
+
+      * the `email` claim is whatever that admin typed into the user's mail
+        attribute, so matching staff by it would let an outsider sign in as
+        any member of staff by naming their address ("nOAuth"). It is trusted
+        only when Microsoft marks the address's domain as verified by the
+        tenant (`xms_edov`); otherwise the account is matched by its sign-in
+        name (UPN), whose domain the tenant must own;
+      * ENTRA_ALLOWED_TENANTS (tenant IDs, comma-separated), when set, admits
+        only those organizations.
+
+    The caller also binds each staff account to the first tenant and object
+    id it signs in with (`subject_binding`).
+    """
+    from fastapi import HTTPException
+
+    tid = str(claims.get("tid") or "").strip().lower()
+    if not _GUID.match(tid):
+        raise HTTPException(status_code=401, detail="Invalid token issuer")
+    if claims.get("iss") != issuer_template.replace("{tenantid}", tid):
+        raise HTTPException(status_code=401, detail="Invalid token issuer")
+    if tid == MSA_CONSUMER_TENANT:
+        raise HTTPException(status_code=403, detail="Sign in with a work or school account, not a personal Microsoft account.")
+    allowed = config.get("allowed_tenants") or set()
+    if allowed and tid not in allowed:
+        raise HTTPException(status_code=403, detail="Your organization is not set up to sign in here.")
+
+    claims = dict(claims)
+    if claims.get("email") and claims.get("xms_edov") not in (True, "true", "True", 1, "1"):
+        claims.pop("email")
+    oid = str(claims.get("oid") or "").strip().lower()
+    if not _GUID.match(oid):
+        raise HTTPException(status_code=401, detail="Token validation failed: no object id")
+    claims["subject_binding"] = f"entra:{tid}:{oid}"
+    return claims
 
 
 def _env_flag(name: str) -> bool:
@@ -252,6 +321,7 @@ async def verify_oidc_token(token: str, config: Dict[str, Any]) -> Dict[str, Any
     issuer = meta.get("issuer")
     if not issuer:
         raise HTTPException(status_code=401, detail="Identity provider names no issuer; refusing the token")
+    multi_tenant = bool(config.get("multi_tenant")) and "{tenantid}" in issuer
     # SSRF guard: jwks_uri comes from the discovery doc of an admin-supplied
     # issuer — refuse internal/loopback/metadata targets before fetching keys.
     from app.integrations.base import _assert_public_url
@@ -274,11 +344,13 @@ async def verify_oidc_token(token: str, config: Dict[str, Any]) -> Dict[str, Any
         claims = jwt.decode(
             token, key, algorithms=["RS256"],
             audience=config["client_id"],
-            issuer=issuer,
+            # Multi-tenant: the issuer is checked against the token's own
+            # tenant just below, where PyJWT's literal comparison cannot.
+            issuer=None if multi_tenant else issuer,
             # PyJWT checks exp/iss/aud only when the claim is present; an ID
             # token with no exp would otherwise be good forever. OIDC Core
             # makes all three mandatory, so requiring them refuses nothing real.
-            options={"require": ["exp", "iss", "aud"]},
+            options={"require": ["exp", "iss", "aud"], "verify_iss": not multi_tenant},
         )
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
@@ -288,6 +360,9 @@ async def verify_oidc_token(token: str, config: Dict[str, Any]) -> Dict[str, Any
         raise HTTPException(status_code=401, detail="Invalid token issuer")
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Token validation failed: {str(e)}")
+
+    if multi_tenant:
+        claims = _check_multi_tenant(claims, issuer, config)
 
     # Outside the try: a normalisation bug here must not be reported as a
     # failed signature check.
