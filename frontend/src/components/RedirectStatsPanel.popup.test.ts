@@ -4,27 +4,29 @@ import { redirectPopup } from './RedirectStatsPanel';
 import { preferredBaseMap, rememberBaseMap } from '../maps';
 
 describe('a redirect pin, clicked', () => {
-    it('says everything recorded about that redirect', () => {
-        const text = redirectPopup({
+    it("follows the staff map's popup: when, status pill, category, sentence, pin line", () => {
+        const root = redirectPopup({
             lat: 39.7, lng: -74.27, agency: 'NJ Dept. of Transportation', road: 'Route 72', service: 'Pothole',
             kind: 'road_based', contacted: true, when: '2026-10-19T14:05:00Z', ended_by: 'left', contact_kind: 'phone',
-        }, '#fbbf24').textContent || '';
-        expect(text.split('Route 72').length - 1).toBe(1);      // the heading, not repeated
-        for (const part of ['NJ Dept. of Transportation', 'Route 72', 'Pothole', 'Contacted', 'Yes, by phone',
-            'Left the page', 'This road belongs to this agency', 'nothing about the resident is kept']) {
-            expect(text).toContain(part);
-        }
+        });
+        const [header, title, sentence, pin] = Array.from(root.children) as HTMLElement[];
+        expect(header.children[0].getAttribute('style')).toContain('monospace');
+        expect(header.children[1].textContent).toBe('Contacted');
+        expect(title.tagName).toBe('H3');
+        expect(title.textContent).toBe('Pothole');
+        expect(sentence.textContent).toBe('Sent to NJ Dept. of Transportation, which looks after this road. Contacted them by phone.');
+        expect(pin.textContent).toContain('Route 72');
+        expect(root.querySelector('button')).toBeNull();          // nothing to open
     });
 
     it('reads right for a whole category nobody followed up', () => {
-        const text = redirectPopup({
+        const root = redirectPopup({
             lat: 39.7, lng: -74.27, agency: 'Stafford MUA', road: null, service: 'Water and Sewer',
             kind: 'category', contacted: false, when: null, ended_by: 'back', contact_kind: null,
-        }, '#2dd4bf').textContent || '';
-        expect(text).toContain('Not contacted');
-        expect(text).toContain('The whole category is handled by this agency');
-        expect(text).toContain('Went back to choose again');
-        expect(text).not.toContain('Road');
+        });
+        expect(root.textContent).toContain('Not contacted');
+        expect(root.textContent).toContain("Sent to Stafford MUA, which handles all of these reports. Didn't contact them; went back to choose again.");
+        expect(root.children.length).toBe(3);                     // no pin line without a road
     });
 });
 

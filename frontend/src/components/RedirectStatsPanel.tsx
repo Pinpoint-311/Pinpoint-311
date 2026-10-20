@@ -140,55 +140,60 @@ function ExportForm({ days, agencies, onClose }: { days: number; agencies: strin
 }
 
 const ENDED: Record<string, string> = {
-    left: 'Left the page',
-    back: 'Went back to choose again',
-    contact: "Used the agency's contact details",
-    submit_refused: 'Submit was refused',
+    left: 'left the page',
+    back: 'went back to choose again',
+    contact: "used the agency's contact details",
+    submit_refused: 'submit was refused',
 };
 const CONTACT_BY: Record<string, string> = { phone: 'by phone', email: 'by email', url: 'on their website' };
+// The staff map's own status pill colours (StaffDashboardMap STATUS_COLORS).
+const PILL = { contacted: '#22c55e', not: '#f59e0b' };
 
-/** Everything recorded about one redirect, in the staff map's popup style. */
-export function redirectPopup(p: RedirectPoint, color: string): HTMLElement {
-    const when = p.when ? new Date(p.when).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
-    const row = (label: string, value: string | null | undefined) => value ? el('div', {
-        style: 'display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-top:1px solid #eef0f4; font-size:12px;',
-        children: [
-            el('span', { style: 'color:#6b7280;', text: label }),
-            el('span', { style: 'color:#111827; font-weight:600; text-align:right;', text: value }),
-        ],
-    }) : null;
-    const contacted = p.contacted
-        ? `Yes${p.contact_kind && CONTACT_BY[p.contact_kind] ? `, ${CONTACT_BY[p.contact_kind]}` : ''}`
-        : 'No';
-    return popupRoot('padding: 14px 16px; min-width: 230px; max-width: 290px;', [
+/**
+ * One redirect, in exactly the staff map's popup structure: the indigo
+ * monospace line (there the request id, here when it happened) with a solid
+ * status pill, the category as the title, a one-sentence description, and the
+ * pin line. No "view details" button: a redirect never became a request.
+ */
+export function redirectPopup(p: RedirectPoint): HTMLElement {
+    const at = p.when ? new Date(p.when) : null;
+    // Short, like a request id fits the slot: the year only when it is not this one.
+    const when = at ? at.toLocaleString(undefined, {
+        month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        ...(at.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}),
+    }) : 'Redirect';
+    const why = p.kind === 'category'
+        ? `Sent to ${p.agency}, which handles all of these reports.`
+        : `Sent to ${p.agency}, which looks after this road.`;
+    const did = p.contacted
+        ? `Contacted them${p.contact_kind && CONTACT_BY[p.contact_kind] ? ` ${CONTACT_BY[p.contact_kind]}` : ''}.`
+        : `Didn't contact them${p.ended_by && ENDED[p.ended_by] ? `; ${ENDED[p.ended_by]}` : ''}.`;
+    return popupRoot('padding: 16px; max-width: 300px;', [
         el('div', {
-            style: 'display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;',
+            style: 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px;',
             children: [
                 el('span', {
-                    style: 'display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#374151;',
-                    children: [
-                        el('span', { style: `width:9px; height:9px; border-radius:9999px; background:${color}; display:inline-block;` }),
-                        p.agency,
-                    ],
+                    style: 'font-size: 12px; color: #6366f1; font-family: monospace; font-weight: 600;',
+                    text: when,
                 }),
                 el('span', {
-                    style: `font-size:10px; padding:3px 8px; border-radius:9999px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; ${p.contacted ? 'background:#dcfce7; color:#166534;' : 'background:#fef3c7; color:#92400e;'}`,
+                    style: `font-size: 11px; padding: 4px 10px; border-radius: 9999px; background: ${p.contacted ? PILL.contacted : PILL.not}; color: white; font-weight: 600; text-transform: uppercase; white-space: nowrap;`,
                     text: p.contacted ? 'Contacted' : 'Not contacted',
                 }),
             ],
         }),
-        el('h3', { style: 'margin:0 0 2px 0; font-size:15px; font-weight:700; color:#111827;', text: p.road || p.service || 'Redirect' }),
-        el('p', {
-            style: 'margin:0 0 8px 0; font-size:12px; color:#6b7280;',
-            text: p.kind === 'category' ? 'The whole category is handled by this agency' : "This road belongs to this agency",
+        el('h3', {
+            style: 'margin: 0 0 8px 0; font-size: 16px; font-weight: 700; color: #1f2937;',
+            text: p.service || 'Redirect',
         }),
-        // The heading is the road (or, for a whole category, the category);
-        // it is not repeated as a row.
-        p.road ? row('Category', p.service) : null,
-        row('When', when),
-        row('Contacted the agency', contacted),
-        row('How the visit ended', p.ended_by ? (ENDED[p.ended_by] || p.ended_by) : null),
-        el('p', { style: 'margin:8px 0 0 0; font-size:11px; color:#9ca3af;', text: 'Not a request: nothing about the resident is kept.' }),
+        el('p', {
+            style: `margin: 0 0 ${p.road ? '12px' : '0'} 0; font-size: 13px; color: #4b5563; line-height: 1.5;`,
+            text: `${why} ${did}`,
+        }),
+        p.road ? el('p', {
+            style: 'margin: 0; font-size: 12px; color: #6b7280;',
+            text: `\u{1F4CD} ${p.road}`,
+        }) : null,
     ]);
 }
 
@@ -245,7 +250,7 @@ function RedirectMap({ stats, colorOf, config, center }: {
                 onClick: (_e: unknown, marker: Parameters<PopupHandle['openAt']>[0]) => {
                     const popup = popupRef.current;
                     if (!popup) return;
-                    popup.setContent(redirectPopup(p, color));
+                    popup.setContent(redirectPopup(p));
                     popup.openAt(marker);
                 },
             };
