@@ -77,6 +77,7 @@ import { usePageNavigation } from '../hooks/usePageNavigation';
 import NotificationSettings from '../components/NotificationSettings';
 import ManualIntake from '../components/ManualIntake';
 import ActivityFeed from '../components/ActivityFeed';
+import RedirectStatsPanel from '../components/RedirectStatsPanel';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -1800,63 +1801,13 @@ export default function StaffDashboard() {
 
                             {/* SLA performance — only rendered once at least one
                                 category has a target configured (the feature is opt-in). */}
-                            {/* Redirected reports. Shown only once there are any -- a town
-                                that redirects nobody should not carry an empty panel. */}
-                            {redirects && redirects.total > 0 && (
-                                <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl p-4 sm:p-6">
-                                    <div className="flex items-start justify-between gap-4 mb-4 flex-wrap">
-                                        <div>
-                                            <h3 className="text-lg font-semibold text-white">Redirected to Other Agencies</h3>
-                                            <p className="text-xs text-white/40 mt-0.5">
-                                                Reports not filed here · last {redirects.days} days
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-5 sm:gap-6">
-                                            <div className="text-right">
-                                                <div className="text-2xl font-bold text-amber-300">{redirects.total}</div>
-                                                <div className="text-[11px] text-white/40 uppercase tracking-wide">Total</div>
-                                            </div>
-                                            <div className="text-right">
-                                                <div className="text-2xl font-bold text-white/70">{redirects.road_based}</div>
-                                                <div className="text-[11px] text-white/40 uppercase tracking-wide">By road</div>
-                                            </div>
-                                            <div className="text-right">
-                                                <div className="text-2xl font-bold text-white/70">{redirects.category}</div>
-                                                <div className="text-[11px] text-white/40 uppercase tracking-wide">By service</div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        {[
-                                            { title: 'Agency', rows: redirects.by_jurisdiction },
-                                            { title: 'Road', rows: redirects.by_road },
-                                            { title: 'Service', rows: redirects.by_service },
-                                        ].map(group => (
-                                            <div key={group.title} className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                                                <p className="text-[11px] uppercase tracking-wider text-white/35 mb-2.5">{group.title}</p>
-                                                {group.rows.length === 0 ? (
-                                                    <p className="text-xs text-white/30">None</p>
-                                                ) : (
-                                                    <ul className="space-y-1.5">
-                                                        {group.rows.slice(0, 6).map(row => (
-                                                            <li key={row.label} className="flex items-baseline justify-between gap-3 text-sm">
-                                                                <span className="text-white/70 truncate">{row.label}</span>
-                                                                <span className="text-white font-medium tabular-nums shrink-0">{row.count}</span>
-                                                            </li>
-                                                        ))}
-                                                    </ul>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    <p className="text-[11px] text-white/35 mt-3.5 leading-relaxed">
-                                        These weren't filed as requests, so they aren't in any queue or export.
-                                        A road that appears often is worth raising with that agency, or its routing rule needs fixing.
-                                    </p>
-                                </div>
-                            )}
+                            {/* Residents pointed to another agency: who to, for which
+                                roads, and whether they got in touch. Its own period,
+                                export and map; see RedirectStatsPanel. */}
+                            <RedirectStatsPanel
+                                mapConfig={mapConfig}
+                                defaultCenter={mapsConfig?.default_center || advancedStats?.geographic_center || undefined}
+                            />
 
                             {/* Platform feedback, when the town runs that module.
                                 Aggregates only -- the table holds a categorical

@@ -1440,16 +1440,51 @@ class ApiClient {
     }
 
     /** Redirect counts for the statistics page. */
-    async getRedirectedStatistics(days = 30): Promise<{
-        days: number;
-        total: number;
-        road_based: number;
-        category: number;
-        by_jurisdiction: { label: string; count: number }[];
-        by_road: { label: string; count: number }[];
-        by_service: { label: string; count: number }[];
-    }> {
+    async getRedirectedStatistics(days = 30): Promise<RedirectStatistics> {
         return this.request(`/system/statistics/redirected?days=${days}`);
+    }
+
+    /** One row per redirected visit as CSV, optionally for one agency. */
+    async downloadRedirects(days: number, agency?: string, notContacted = false): Promise<void> {
+        const query = new URLSearchParams({ days: String(days) });
+        if (agency) query.set('agency', agency);
+        if (notContacted) query.set('not_contacted', 'true');
+        const response = await fetch(`${API_BASE}/system/statistics/redirected.csv?${query}`, {
+            headers: { 'Authorization': `Bearer ${this.token}` },
+        });
+        if (!response.ok) throw new Error(friendlyHttpMessage(response.status));
+        const blob = await response.blob();
+        const match = response.headers.get('Content-Disposition')?.match(/filename="?([^"]+)"?/);
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = match?.[1] || `redirects-${days}d.csv`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        a.remove();
+    }
+
+    /**
+     * Where a resident's portal visit ended, for the redirect statistics.
+     * Sent as the page goes away, so it uses sendBeacon where it can (the
+     * browser finishes it after the tab closes) and a keepalive fetch where it
+     * cannot. Never throws: a statistic must not get in a resident's way.
+     */
+    reportRedirectVisitEnd(payload: {
+        visit_id: string; service_code: string; lat?: number | null; long?: number | null;
+        ended_by: 'left' | 'back' | 'contact' | 'filed'; contact_kind?: 'phone' | 'email' | 'url';
+    }): void {
+        try {
+            const url = `${API_BASE}/redirect-ended`;
+            const body = JSON.stringify(payload);
+            const blob = new Blob([body], { type: 'application/json' });
+            if (typeof navigator !== 'undefined' && navigator.sendBeacon && navigator.sendBeacon(url, blob)) return;
+            void fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
+                .catch(() => undefined);
+        } catch {
+            // Nothing to do: the visit simply goes uncounted.
+        }
     }
 
     async reverseGeocode(lat: number, lng: number): Promise<{
@@ -2851,6 +2886,37 @@ export interface DailyUsageResponse {
         characters: number;
         api_calls: number;
     }>;
+}
+
+export interface RedirectCount { label: string; count: number }
+
+export interface RedirectAgency extends RedirectCount {
+    /** Visits where the resident pressed the agency's phone, email or website. */
+    contacted: number;
+    roads: RedirectCount[];
+    services: RedirectCount[];
+}
+
+export interface RedirectPoint {
+    lat: number; lng: number;
+    agency: string; road: string | null; service: string | null;
+    kind: 'road_based' | 'category' | string; contacted: boolean;
+}
+
+export interface RedirectStatistics {
+    days: number;
+    total: number;
+    /** Same-length window just before this one. */
+    previous_total: number;
+    road_based: number;
+    category: number;
+    contacted: number;
+    by_jurisdiction: RedirectCount[];
+    by_road: RedirectCount[];
+    by_service: RedirectCount[];
+    by_agency: RedirectAgency[];
+    trend: { week: string; count: number }[];
+    points: RedirectPoint[];
 }
 
 export interface RedactionModelStatus {

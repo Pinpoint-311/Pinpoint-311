@@ -78,6 +78,7 @@ PUBLIC_WRITES = {
     ("system.py", "post", "/disclaimer/acknowledge"),                # records a click
     ("system.py", "post", "/translate/batch"),                       # renders the page
     ("roads.py", "post", "/road-check"),                             # is this street closed
+    ("roads.py", "post", "/redirect-ended"),                         # where a visit ended: no personal data, server re-decides, rate-limited
     # One anonymous multiple-choice answer about the platform itself. Requiring
     # a login to say the site is hard to use would exclude the people whose
     # answer matters most. The handler refuses outright unless the town enabled

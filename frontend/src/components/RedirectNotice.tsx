@@ -47,6 +47,8 @@ interface RedirectNoticeProps {
     serviceName?: string | null;
     /** Whole-service redirects are not about a location, so they say less. */
     variant?: 'road' | 'service';
+    /** The resident used one of the agency's contact details (for the statistics). */
+    onContact?: (kind: 'phone' | 'email' | 'url') => void;
 }
 
 function href(kind: 'phone' | 'email' | 'url', value: string): string {
@@ -56,16 +58,18 @@ function href(kind: 'phone' | 'email' | 'url', value: string): string {
 }
 
 /** One pressable contact row: what it is, the actual value, and an affordance. */
-function ContactAction({ icon: Icon, label, value, kind }: {
+function ContactAction({ icon: Icon, label, value, kind, onContact }: {
     icon: typeof Phone;
     label: string;
     value: string;
     kind: 'phone' | 'email' | 'url';
+    onContact?: (kind: 'phone' | 'email' | 'url') => void;
 }) {
     const external = kind === 'url';
     return (
         <a
             href={href(kind, value)}
+            onClick={() => onContact?.(kind)}
             {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
             className="contact-action group flex items-center gap-3 rounded-2xl bg-white/[0.09] hover:bg-white/[0.15] border border-white/[0.14] hover:border-white/25 px-4 py-3 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300/70"
         >
@@ -93,7 +97,7 @@ function ContactAction({ icon: Icon, label, value, kind }: {
 
 export default function RedirectNotice({
     jurisdiction, message, messageIsDefault, contacts, roadName, serviceName,
-    variant = 'road',
+    variant = 'road', onContact,
 }: RedirectNoticeProps) {
     const agency = (jurisdiction || '').trim();
     const category = (serviceName || '').trim();
@@ -187,13 +191,13 @@ export default function RedirectNotice({
                                     )}
                                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                         {contact.phone && (
-                                            <ContactAction icon={Phone} label="Call" value={contact.phone} kind="phone" />
+                                            <ContactAction icon={Phone} label="Call" value={contact.phone} kind="phone" onContact={onContact} />
                                         )}
                                         {contact.email && (
-                                            <ContactAction icon={Mail} label="Email" value={contact.email} kind="email" />
+                                            <ContactAction icon={Mail} label="Email" value={contact.email} kind="email" onContact={onContact} />
                                         )}
                                         {contact.url && (
-                                            <ContactAction icon={ExternalLink} label="Report online" value={contact.url} kind="url" />
+                                            <ContactAction icon={ExternalLink} label="Report online" value={contact.url} kind="url" onContact={onContact} />
                                         )}
                                     </div>
                                 </div>

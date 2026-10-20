@@ -102,6 +102,7 @@ async def test_the_statistics_group_roads_under_their_agency(db, monkeypatch):
         await end(db, "contact" if kind else "left", lat, kind=kind, visit=f"visit-{i:04d}-xx")
     stats = await redirect_stats.redirect_statistics(db, 30)
     assert stats["total"] == 4 and stats["road_based"] == 4 and stats["contacted"] == 1
+    assert stats["previous_total"] == 0
     top = stats["by_agency"][0]
     assert top["label"] == "NJDOT" and top["count"] == 3 and top["contacted"] == 1
     assert top["roads"] == [{"label": "Route 72", "count": 2}, {"label": "US 9", "count": 1}]
@@ -110,6 +111,10 @@ async def test_the_statistics_group_roads_under_their_agency(db, monkeypatch):
     csv_text = await redirect_stats.redirect_csv(db, 30, agency="Ocean County")
     lines = csv_text.strip().splitlines()
     assert lines[0].startswith("Date (UTC),Agency,Road") and len(lines) == 2 and "CR 539" in lines[1]
+
+    # Only the residents who did not contact the agency: 3 of the 4.
+    not_reached = (await redirect_stats.redirect_csv(db, 30, not_contacted=True)).strip().splitlines()
+    assert len(not_reached) == 1 + 3 and all(",No," in line for line in not_reached[1:])
 
 
 def test_a_road_name_cannot_become_a_spreadsheet_formula():

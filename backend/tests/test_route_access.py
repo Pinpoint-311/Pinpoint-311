@@ -83,6 +83,7 @@ EXPECTED_PUBLIC = {
     ('POST', '/api/open311/v2/requests.json'),
     ('POST', '/api/open311/v2/requests.xml'),
     ('POST', '/api/provisioning/break-glass'),
+    ('POST', '/api/redirect-ended'),
     ('POST', '/api/road-check'),
     ('POST', '/api/system/client-errors'),
     ('POST', '/api/system/disclaimer/acknowledge'),

@@ -20,7 +20,7 @@ UNSPECIFIED = "Unspecified"
 _KIND = {"road_based": "Road", "category": "Whole category"}
 
 
-async def _rows(db, days: int, agency: Optional[str] = None):
+async def _rows(db, days: int, agency: Optional[str] = None, not_contacted: bool = False):
     from sqlalchemy import select
     from app.models import BlockedRequestLog as B
 
@@ -28,6 +28,10 @@ async def _rows(db, days: int, agency: Optional[str] = None):
     q = select(B).where(B.created_at >= since).order_by(B.created_at)
     if agency:
         q = q.where(B.jurisdiction_name == agency)
+    if not_contacted:
+        # The residents who were turned away and did not reach the agency
+        # either: the list worth handing that agency.
+        q = q.where(B.contacted.is_(False))
     return (await db.execute(q)).scalars().all()
 
 
@@ -38,6 +42,17 @@ def _ranked(counter: Counter) -> List[Dict[str, Any]]:
 def _week_start(when: datetime) -> str:
     d = when.astimezone(timezone.utc).date() if when.tzinfo else when.date()
     return (d - timedelta(days=d.weekday())).isoformat()
+
+
+async def _previous_total(db, days: int) -> int:
+    """Redirects in the window of the same length just before this one."""
+    from sqlalchemy import func, select
+    from app.models import BlockedRequestLog as B
+
+    end = datetime.now(timezone.utc) - timedelta(days=days)
+    start = end - timedelta(days=days)
+    return (await db.execute(select(func.count(B.id)).where(
+        B.created_at >= start, B.created_at < end))).scalar() or 0
 
 
 async def redirect_statistics(db, days: int) -> Dict[str, Any]:
@@ -90,6 +105,7 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
         "road_based": by_type.get("road_based", 0),
         "category": by_type.get("category", 0),
         "contacted": contacted,
+        "previous_total": await _previous_total(db, days),
         # Kept for clients of the earlier shape.
         "by_jurisdiction": _ranked(by_agency),
         "by_road": _ranked(by_road),
@@ -109,8 +125,8 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
     }
 
 
-async def redirect_csv(db, days: int, agency: Optional[str] = None) -> str:
-    rows = await _rows(db, days, agency)
+async def redirect_csv(db, days: int, agency: Optional[str] = None, not_contacted: bool = False) -> str:
+    rows = await _rows(db, days, agency, not_contacted)
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["Date (UTC)", "Agency", "Road", "Category", "Kind",

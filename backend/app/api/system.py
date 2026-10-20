@@ -6354,7 +6354,7 @@ async def get_redirected_statistics(
         logger.info(f"Redirected statistics unavailable: {e}")
         return {
             "days": days, "total": 0, "road_based": 0, "category": 0, "contacted": 0,
-            "by_jurisdiction": [], "by_road": [], "by_service": [], "by_agency": [],
+            "previous_total": 0, "by_jurisdiction": [], "by_road": [], "by_service": [], "by_agency": [],
             "trend": [], "points": [],
         }
 
@@ -6363,6 +6363,7 @@ async def get_redirected_statistics(
 async def export_redirected_statistics(
     days: int = Query(90, ge=1, le=365),
     agency: Optional[str] = Query(None, max_length=255),
+    not_contacted: bool = Query(False, description="Only visits where the resident did not contact the agency"),
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_staff),
 ):
@@ -6374,8 +6375,8 @@ async def export_redirected_statistics(
     """
     from fastapi.responses import Response
     from app.services.redirect_stats import redirect_csv
-    body = await redirect_csv(db, days, agency)
+    body = await redirect_csv(db, days, agency, not_contacted)
     slug = "".join(c if c.isalnum() else "-" for c in (agency or ""))[:40].strip("-")
-    name = f"redirects-{slug}" if slug else "redirects"
+    name = (f"redirects-{slug}" if slug else "redirects") + ("-not-contacted" if not_contacted else "")
     return Response(content=body, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}-{days}d.csv"'})

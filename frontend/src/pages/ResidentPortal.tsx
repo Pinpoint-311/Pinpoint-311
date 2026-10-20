@@ -480,8 +480,48 @@ export default function ResidentPortal() {
             s.description?.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
+    /* Redirect statistics: one visit per category chosen, reported where it
+     * ENDS. A resident who is redirected never presses Submit -- the portal
+     * stops them first -- so the visit is reported when the tab is hidden or
+     * closed, on Back, when they use the agency's contact details, or when a
+     * report is filed after all. The server re-checks the pin and keeps the
+     * last word for each visit (road_blocking.record_visit_end). Nothing is
+     * sent for a visit that never met a redirect. */
+    const visitRef = useRef<{
+        id: string; service_code: string; lat: number | null; lng: number | null; blockedSeen: boolean;
+    } | null>(null);
+
+    const endVisit = useCallback((ended_by: 'left' | 'back' | 'contact' | 'filed', contact_kind?: 'phone' | 'email' | 'url') => {
+        const v = visitRef.current;
+        if (!v || !v.blockedSeen) return;
+        api.reportRedirectVisitEnd({
+            visit_id: v.id, service_code: v.service_code, lat: v.lat, long: v.lng, ended_by, contact_kind,
+        });
+        if (ended_by === 'back' || ended_by === 'filed') visitRef.current = null;
+    }, []);
+
+    useEffect(() => {
+        const onHide = () => { if (document.visibilityState === 'hidden') endVisit('left'); };
+        const onPageHide = () => endVisit('left');
+        document.addEventListener('visibilitychange', onHide);
+        window.addEventListener('pagehide', onPageHide);
+        return () => {
+            document.removeEventListener('visibilitychange', onHide);
+            window.removeEventListener('pagehide', onPageHide);
+        };
+    }, [endVisit]);
+
     /** Blocking state a category carries before any pin is dropped. */
     function applyServiceRouting(service: ServiceDefinition) {
+        endVisit('back');
+        visitRef.current = {
+            id: (typeof crypto !== 'undefined' && 'randomUUID' in crypto)
+                ? crypto.randomUUID()
+                : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`,
+            service_code: service.service_code, lat: null, lng: null,
+            // A whole-category redirect is shown the moment the category is picked.
+            blockedSeen: service.routing_mode === 'third_party',
+        };
         // Clear any previous blocking state and selected asset
         setIsBlocked(false);
         setBlockMessage('');
@@ -571,6 +611,12 @@ export default function ResidentPortal() {
             const result = await api.roadCheck(service.service_code, lat, lng);
             // A slower earlier request must not overwrite a newer answer.
             if (seq !== roadCheckSeq.current) return;
+            const visit = visitRef.current;
+            if (visit && visit.service_code === service.service_code) {
+                visit.lat = lat ?? null;
+                visit.lng = lng ?? null;
+                if (result.blocked) visit.blockedSeen = true;
+            }
             setDetectedRoad(result.detected_road);
             setIsBlocked(result.blocked);
             setBlockMessage(result.blocked ? result.message : '');
@@ -741,6 +787,8 @@ export default function ResidentPortal() {
                 custom_fields: customAnswers,
             }, inlineFallback);
             setSubmittedId(result.service_request_id);
+            // Filed after all: a redirect earlier in this visit does not count.
+            endVisit('filed');
             setSubmittedPhotosHeld(result.photos_pending_review ?? 0);
             // Filed: the draft (contact details included) has done its job.
             clearResidentDraft();
@@ -778,6 +826,8 @@ export default function ResidentPortal() {
         });
         setFormErrors({});
         setErrorSummary([]);
+        // Every Back and home path comes through here.
+        endVisit('back');
         setSubmittedId(null);
         submittedIdRef.current = null;
         setSubmittedPhotosHeld(0);
@@ -1330,6 +1380,7 @@ export default function ResidentPortal() {
                                         messageIsDefault={blockMessageIsDefault}
                                         contacts={blockContacts}
                                         serviceName={selectedService.service_name}
+                                        onContact={(kind) => endVisit('contact', kind)}
                                     />
                                 )}
 
@@ -1471,6 +1522,7 @@ export default function ResidentPortal() {
                                                         contacts={blockContacts}
                                                         roadName={detectedRoad?.name}
                                                         serviceName={selectedService.service_name}
+                                                        onContact={(kind) => endVisit('contact', kind)}
                                                     />
                                                 )}
 
