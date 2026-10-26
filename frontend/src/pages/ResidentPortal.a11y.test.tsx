@@ -147,6 +147,17 @@ describe('the first-run non-emergency disclaimer', () => {
         await waitFor(() => expect(document.activeElement).toBe(dialog));
     });
 
+    it('fits a short screen and scrolls inside itself, so "Get started" can always be reached', async () => {
+        // jsdom has no layout, so this pins the classes that do it. On a folded
+        // iPhone Duo (382x580) and a small iPhone the dialog was taller than the
+        // screen, the page behind it does not scroll, and the button sat below
+        // the bottom edge -- nobody on those phones could get past it.
+        render(<ResidentPortal />);
+        const dialog = await screen.findByRole('dialog');
+        expect(dialog.className).toContain('max-h-[calc(100dvh-1.5rem)]');
+        expect(dialog.className).toContain('overflow-y-auto');
+    });
+
     it('keeps Tab inside itself instead of letting it reach the portal behind', async () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);

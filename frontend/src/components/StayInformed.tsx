@@ -762,7 +762,7 @@ export function StayInformedHost({ ready, prefill }: { ready: boolean; prefill?:
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
+                        className="fixed inset-0 z-[60] flex items-start justify-center p-4 bg-slate-950/50 backdrop-blur-sm overflow-y-auto"
                         /* Clicking away is a dismissal like any other -- it is
                            an optional form, not something to trap somebody in.
                            Once something has been typed the first click arms

@@ -214,7 +214,9 @@ const Dialog = ({ isOpen, config, onConfirm, onCancel, showCancel = true }: Dial
                     >
                         <motion.div
                             ref={panelRef}
-                            className="bg-slate-800 backdrop-blur-xl border border-slate-600/40 rounded-3xl shadow-2xl max-w-xl w-full overflow-hidden"
+                            // Scrolls inside itself rather than running off a short screen (a phone
+                            // on its side, a folded iPhone Duo): its buttons are at the bottom.
+                            className="bg-slate-800 backdrop-blur-xl border border-slate-600/40 rounded-3xl shadow-2xl max-w-xl w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
                             initial={{ scale: 0.9, y: 20 }}
                             animate={{ scale: 1, y: 0 }}
                             exit={{ scale: 0.9, y: 20 }}

@@ -901,7 +901,7 @@ export default function ResidentPortal() {
 
     const getIcon = (iconName: string) => {
         const IconComponent = categoryIconFor(iconName);
-        return <IconComponent className="w-8 h-8" />;
+        return <IconComponent className="w-6 h-6 sm:w-8 sm:h-8" />;
     };
 
     return (
@@ -967,8 +967,14 @@ export default function ResidentPortal() {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+                        className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4"
                     >
+                        {/* Never taller than the screen that is actually visible
+                            (dvh, so Safari's toolbars are subtracted), and it
+                            scrolls inside itself. On a folded iPhone Duo or a
+                            small iPhone the dialog was taller than the screen and
+                            the page behind it cannot scroll, so "Get started"
+                            sat below the bottom edge and could not be reached. */}
                         <motion.div
                             ref={disclaimerRef}
                             initial={{ scale: 0.95, opacity: 0, y: 20 }}
@@ -981,10 +987,10 @@ export default function ResidentPortal() {
                             aria-describedby="disclaimer-body"
                             tabIndex={-1}
                             onKeyDown={handleDisclaimerKeyDown}
-                            className="bg-gradient-to-br from-slate-800 via-slate-800 to-slate-900 rounded-2xl max-w-lg w-full p-6 border border-white/10 shadow-2xl focus:outline-none"
+                            className="bg-gradient-to-br from-slate-800 via-slate-800 to-slate-900 rounded-2xl max-w-lg w-full p-5 sm:p-6 [@media(max-height:640px)]:p-4 max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain border border-white/10 shadow-2xl focus:outline-none"
                         >
                             {/* Friendly Welcome Header */}
-                            <div className="text-center mb-6">
+                            <div className="text-center mb-6 [@media(max-height:640px)]:mb-3">
                                 {settings?.logo_url ? (
                                     <img
                                         src={settings.logo_url}
@@ -992,18 +998,18 @@ export default function ResidentPortal() {
                                         className="h-12 mx-auto mb-4 object-contain"
                                     />
                                 ) : (
-                                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500 to-purple-600 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary-500/25">
+                                    <div className="w-16 h-16 [@media(max-height:640px)]:hidden rounded-2xl bg-gradient-to-br from-primary-500 to-purple-600 flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary-500/25">
                                         <Sparkles className="w-8 h-8 text-white" />
                                     </div>
                                 )}
-                                <h2 id="disclaimer-title" className="text-2xl font-bold text-white mb-1">
+                                <h2 id="disclaimer-title" className="text-2xl [@media(max-height:640px)]:text-xl font-bold text-white mb-1 text-balance">
                                     Welcome to {settings?.township_name || "311 Services"}
                                 </h2>
                                 <p className="text-white/60 text-sm">Your community service request portal</p>
                             </div>
 
                             {/* Helpful Info Card - Not scary! */}
-                            <div id="disclaimer-body" className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 border border-blue-400/20 rounded-xl p-4 mb-6">
+                            <div id="disclaimer-body" className="bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-purple-500/10 border border-blue-400/20 rounded-xl p-4 mb-6 [@media(max-height:640px)]:mb-3 [@media(max-height:640px)]:p-3">
                                 <div className="flex items-start gap-3">
                                     <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center flex-shrink-0">
                                         <Phone className="w-5 h-5 text-blue-400" />
@@ -1026,7 +1032,7 @@ export default function ResidentPortal() {
                             </div>
 
                             {/* Friendly Checkbox */}
-                            <label className="flex items-center gap-3 mb-6 cursor-pointer group p-3 rounded-xl bg-white/5 hover:bg-white/10 transition-colors border border-transparent hover:border-white/10">
+                            <label className="flex items-center gap-3 mb-6 [@media(max-height:640px)]:mb-3 cursor-pointer group p-3 rounded-xl bg-white/5 hover:bg-white/10 transition-colors border border-transparent hover:border-white/10">
                                 {/* The shared Checkbox is the real input, restyled, so it
                                     carries the system focus ring itself (WCAG 2.4.7). */}
                                 <Checkbox
@@ -1166,9 +1172,9 @@ export default function ResidentPortal() {
 
                                 {/* Service Categories Grid */}
                                 {isLoading ? (
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" role="status" aria-label="Loading services">
+                                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4" role="status" aria-label="Loading services">
                                         {Array.from({ length: 8 }).map((_, i) => (
-                                            <div key={i} className="rounded-2xl border border-white/10 bg-white/5 p-6 animate-pulse">
+                                            <div key={i} className="rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 animate-pulse">
                                                 <div className="w-12 h-12 rounded-xl bg-white/10 mb-4" />
                                                 <div className="h-4 bg-white/10 rounded w-3/4 mb-2" />
                                                 <div className="h-3 bg-white/[.06] rounded w-full mb-1" />
@@ -1182,7 +1188,11 @@ export default function ResidentPortal() {
                                         initial={{ opacity: 0 }}
                                         animate={{ opacity: 1 }}
                                         transition={{ delay: 0.5 }}
-                                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"
+                                        /* Two across on a phone. One across, every category was a
+                                           card about 250 px tall, and the eighth sat four screens
+                                           down: most residents report from a phone, and most of
+                                           them had to scroll past six categories to find theirs. */
+                                        className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4"
                                     >
                                         {filteredServices.map((service, index) => (
                                             <motion.div
@@ -1194,16 +1204,16 @@ export default function ResidentPortal() {
                                                 <Card
                                                     hover
                                                     onClick={() => handleSelectService(service)}
-                                                    className="h-full"
+                                                    className="h-full !p-4 sm:!p-6"
                                                 >
-                                                    <div className="flex flex-col items-center text-center space-y-3">
-                                                        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-primary-500/30 to-primary-600/30 flex items-center justify-center text-primary-300">
+                                                    <div className="flex flex-col items-center text-center space-y-2 sm:space-y-3">
+                                                        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-primary-500/30 to-primary-600/30 flex items-center justify-center text-primary-300">
                                                             {getIcon(service.icon)}
                                                         </div>
-                                                        <h3 className="font-semibold text-white">
+                                                        <h3 className="font-semibold text-white text-[15px] sm:text-base leading-snug text-balance">
                                                             {service.service_name}
                                                         </h3>
-                                                        <p className="text-sm text-white/50 line-clamp-2">
+                                                        <p className="text-xs sm:text-sm text-white/50 line-clamp-2">
                                                             {service.description}
                                                         </p>
                                                     </div>
