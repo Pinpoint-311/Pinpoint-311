@@ -322,13 +322,18 @@ def apply_scrub(record: Any, fields: Optional[Iterable[str]] = None) -> List[str
         if hasattr(record, "resident_email_index"):
             record.resident_email_index = None
         done.append("email")
-    if (hasattr(record, "pii_index_version")
-            and getattr(record, "resident_email_index", None) is None
-            and getattr(record, "resident_name_index", None) is None):
-        record.pii_index_version = None
     if "phone" in chosen:
         record.phone = None
+        # The setter clears the fingerprint too; explicit for records loaded
+        # without the model (and so that this reads as deliberate).
+        if hasattr(record, "resident_phone_index"):
+            record.resident_phone_index = None
         done.append("phone")
+    if (hasattr(record, "pii_index_version")
+            and getattr(record, "resident_email_index", None) is None
+            and getattr(record, "resident_phone_index", None) is None
+            and getattr(record, "resident_name_index", None) is None):
+        record.pii_index_version = None
     if "description" in chosen:
         record.description = "[Content archived per retention policy]"
         done.append("description")

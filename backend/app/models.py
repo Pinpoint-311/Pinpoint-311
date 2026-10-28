@@ -219,6 +219,7 @@ class ServiceRequest(Base):
     # Kept in step by the setters below, so a retention scrub (which rewrites
     # the fields to sentinels) clears them too.
     resident_email_index = Column(String(64), index=True)
+    resident_phone_index = Column(String(64), index=True)
     resident_name_index = Column(String(64), index=True)
     # NULL until resident_index.maintain() has fingerprinted (or confirmed)
     # the row under the current resident_index.VERSION.
@@ -235,6 +236,12 @@ class ServiceRequest(Base):
         from app.core import resident_index
         key = resident_index.ready_key()
         self.resident_email_index = resident_index.email_index(plaintext, key=key) if key else None
+        self.pii_index_version = None
+
+    def _reindex_phone(self, plaintext):
+        from app.core import resident_index
+        key = resident_index.ready_key()
+        self.resident_phone_index = resident_index.phone_index(plaintext, key=key) if key else None
         self.pii_index_version = None
 
     def _reindex_name(self, **changed):
@@ -332,6 +339,7 @@ class ServiceRequest(Base):
             self._phone_encrypted = encrypt_pii(value)
         else:
             self._phone_encrypted = None
+        self._reindex_phone(value or None)
     
     # Resident's preferred language (captured from UI at submission)
     preferred_language = Column(String(10), default="en")  # ISO 639-1 code (en, es, hi, etc.)

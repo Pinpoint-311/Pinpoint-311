@@ -4,9 +4,10 @@ An optional module, off by default (system_settings.modules.resident_history).
 Two staff-only endpoints:
 
     GET  /api/resident-history/requests/{id}   other reports from the same
-                                                 email as this one
+                                                 email or phone as this one
     POST /api/resident-history/search          exact search by full email
-                                                 address or full name
+                                                 address, phone number or
+                                                 full name
 
 Resident PII stays encrypted with a random nonce per value; matching uses the
 keyed fingerprints in ServiceRequest.resident_*_index (see core/resident_index).
@@ -40,7 +41,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from slowapi import Limiter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.scoping import department_scope_filters, scoped_request
@@ -80,13 +81,15 @@ class HistoryItem(BaseModel):
 
 
 class HistoryResponse(BaseModel):
-    matched_by: Optional[str] = None  # "email", or None when the report has no usable email
+    # "email", "phone", "email or phone", or None when the report has neither.
+    matched_by: Optional[str] = None
     total: int = 0
     reports: List[HistoryItem] = []
 
 
 class ResidentSearch(BaseModel):
     email: Optional[str] = Field(default=None, max_length=320)
+    phone: Optional[str] = Field(default=None, max_length=40)
     name: Optional[str] = Field(default=None, max_length=200)
 
 
@@ -124,10 +127,11 @@ def _audit_failed() -> HTTPException:
     )
 
 
-async def _matches(db: AsyncSession, user: User, column, fingerprint: str,
-                   limit: int, exclude_id: Optional[int] = None):
-    """Scoped reports sharing a fingerprint: (total, first `limit` rows)."""
-    filters = [column == fingerprint, ServiceRequest.deleted_at.is_(None)]
+async def _matches(db: AsyncSession, user: User, pairs, limit: int,
+                   exclude_id: Optional[int] = None):
+    """Scoped reports sharing any of the (column, fingerprint) pairs:
+    (total, first `limit` rows)."""
+    filters = [or_(*[column == fp for column, fp in pairs]), ServiceRequest.deleted_at.is_(None)]
     if exclude_id is not None:
         filters.append(ServiceRequest.id != exclude_id)
     filters.extend(await department_scope_filters(db, user))
@@ -152,10 +156,12 @@ async def history_for_request(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_staff),
 ):
-    """Other reports from the same email address as this report.
+    """Other reports from the same email address or phone number as this one.
 
-    By email only, not name: two residents can share a name, and showing one
-    person's reports on another's record is the error this card must not make.
+    Not by name: two residents can share a name, and showing one person's
+    reports on another's record is the error this card must not make. Phone
+    counts, because a phone-in report usually has no email at all, and a
+    resident who reports online one day and calls the next is one resident.
     """
     if not await _module_enabled(db):
         raise _off()
@@ -172,14 +178,17 @@ async def history_for_request(
         raise _key_unavailable()
     # From the stored fingerprint, or computed now for a report written before
     # maintenance reached it -- the card should not say "no email" for that.
-    fingerprint = target.resident_email_index or resident_index.email_index(target.email, key=key)
+    email_fp = target.resident_email_index or resident_index.email_index(target.email, key=key)
+    phone_fp = target.resident_phone_index or resident_index.phone_index(target.phone, key=key)
+    pairs = [(col, fp) for col, fp in ((ServiceRequest.resident_email_index, email_fp),
+                                         (ServiceRequest.resident_phone_index, phone_fp)) if fp]
 
-    if not fingerprint:
+    if not pairs:
         result = HistoryResponse(matched_by=None)
     else:
-        total, reports = await _matches(db, current_user, ServiceRequest.resident_email_index,
-                                        fingerprint, CARD_LIMIT, exclude_id=target.id)
-        result = HistoryResponse(matched_by="email", total=total, reports=reports)
+        total, reports = await _matches(db, current_user, pairs, CARD_LIMIT, exclude_id=target.id)
+        matched_by = ("email or phone" if email_fp and phone_fp else "email" if email_fp else "phone")
+        result = HistoryResponse(matched_by=matched_by, total=total, reports=reports)
 
     recorded = await record_admin_action(
         db, event_type="resident_history_viewed", actor=current_user,
@@ -198,17 +207,18 @@ async def search_by_resident(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_staff),
 ):
-    """Reports filed under one full email address, or one full name."""
+    """Reports filed under one full email address, one phone number, or one full name."""
     if not await _module_enabled(db):
         raise _off()
 
     from app.core import resident_index
 
     email = (body.email or "").strip()
+    phone = (body.phone or "").strip()
     name = (body.name or "").strip()
-    if bool(email) == bool(name):
+    if sum(map(bool, (email, phone, name))) != 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail="Search by either a full email address or a full name.")
+                            detail="Search by one of: a full email address, a phone number, or a full name.")
 
     try:
         key = await asyncio.to_thread(resident_index.ensure_key)
@@ -221,6 +231,12 @@ async def search_by_resident(
         if not fingerprint:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                                 detail="Enter the resident's full email address.")
+    elif phone:
+        searched_by, column = "phone", ServiceRequest.resident_phone_index
+        fingerprint = resident_index.phone_index(phone, key=key)
+        if not fingerprint:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail="Enter the resident's full phone number, with area code.")
     else:
         searched_by, column = "name", ServiceRequest.resident_name_index
         fingerprint = resident_index.name_index_from_full(name, key=key)
@@ -228,10 +244,10 @@ async def search_by_resident(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                                 detail="Enter the resident's first and last name.")
 
-    total, reports = await _matches(db, current_user, column, fingerprint, SEARCH_LIMIT)
+    total, reports = await _matches(db, current_user, [(column, fingerprint)], SEARCH_LIMIT)
 
     # The kind of search and the count -- never the value searched for. The
-    # audit log is itself read by administrators, and writing the email there
+    # audit log is itself read by administrators, and writing the email or phone there
     # would make it a second, unencrypted copy of the PII.
     recorded = await record_admin_action(
         db, event_type="resident_search", actor=current_user,

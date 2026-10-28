@@ -11,8 +11,8 @@ import { humanize } from '../utils/humanize';
  * The opt-in "Resident history" module, staff side.
  *
  * Two pieces: a card on a request showing the same resident's other reports
- * (matched by email), and a collapsible "Search by resident" option for an exact
- * full email or full name.
+ * (matched by email or phone), and a collapsible "Search by resident" option for
+ * an exact full email, phone number or full name.
  * Both only render when an administrator has switched the module on, and the
  * server enforces everything that matters regardless of what this file draws:
  * the module switch, department scoping, minimal fields, exact matching, and an
@@ -75,7 +75,18 @@ function AuditFooter({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** Other reports from the same resident email, on a request's detail view. */
+/** What the card matched on, in words: "email", "phone", "email or phone". */
+type MatchedBy = 'email' | 'phone' | 'email or phone';
+
+/** Looks like a phone number: no "@", and mostly digits with the usual
+ *  separators. "(609) 555-0142", "+1 609 555 0142", "609.555.0142 ext 12". */
+export function looksLikePhone(v: string): boolean {
+    if (v.includes('@')) return false;
+    const digits = v.replace(/\D/g, '').length;
+    return digits >= 7 && /^[\d\s()+.\-–—]*(?:(?:ext\.?|x|#)\s*\d+)?$/i.test(v.trim());
+}
+
+/** Other reports from the same resident email or phone, on a request's detail view. */
 export function ResidentHistoryCard({ serviceRequestId, onOpen }: {
     serviceRequestId: string;
     onOpen: (id: string) => void;
@@ -83,7 +94,7 @@ export function ResidentHistoryCard({ serviceRequestId, onOpen }: {
     const [state, setState] = useState<
         | { kind: 'loading' }
         | { kind: 'error'; message: string }
-        | { kind: 'ready'; total: number; reports: ResidentHistoryItem[]; matched: boolean }
+        | { kind: 'ready'; total: number; reports: ResidentHistoryItem[]; matched: MatchedBy | null }
     >({ kind: 'loading' });
 
     useEffect(() => {
@@ -91,7 +102,7 @@ export function ResidentHistoryCard({ serviceRequestId, onOpen }: {
         setState({ kind: 'loading' });
         api.getResidentHistory(serviceRequestId)
             .then(res => {
-                if (!cancelled) setState({ kind: 'ready', total: res.total, reports: res.reports, matched: res.matched_by === 'email' });
+                if (!cancelled) setState({ kind: 'ready', total: res.total, reports: res.reports, matched: res.matched_by ?? null });
             })
             .catch((err: Error) => {
                 if (!cancelled) setState({ kind: 'error', message: err.message || "Couldn't load this resident's history." });
@@ -131,10 +142,12 @@ export function ResidentHistoryCard({ serviceRequestId, onOpen }: {
                 <p className="py-2 text-sm text-amber-300/90" role="alert">{state.message}</p>
             )}
             {state.kind === 'ready' && !state.matched && (
-                <p className="py-2 text-sm text-white/50">This report has no email address to match on.</p>
+                <p className="py-2 text-sm text-white/50">This report has no email address or phone number to match on.</p>
             )}
             {state.kind === 'ready' && state.matched && state.reports.length === 0 && (
-                <p className="py-2 text-sm text-white/50">No other reports from this email address that you have access to.</p>
+                <p className="py-2 text-sm text-white/50">
+                    No other reports from this {state.matched === 'email' ? 'email address' : state.matched === 'phone' ? 'phone number' : 'email address or phone number'} that you have access to.
+                </p>
             )}
             {state.kind === 'ready' && state.reports.length > 0 && (
                 <>
@@ -145,14 +158,17 @@ export function ResidentHistoryCard({ serviceRequestId, onOpen }: {
                 </>
             )}
 
-            <AuditFooter>Matched by email. Only reports you already have access to. Viewing is logged.</AuditFooter>
+            <AuditFooter>
+                Matched by {state.kind === 'ready' && state.matched ? state.matched : 'email or phone'}. Only reports you already have access to. Viewing is logged.
+            </AuditFooter>
         </section>
     );
 }
 
-/** "Search by resident": exact search by full email address or full name.
- *  A quiet link until opened; then one field that works out from the "@"
- *  whether it was given an email or a name. */
+/** "Search by resident": exact search by full email address, phone number or
+ *  full name. A quiet link until opened; then one field that works out what it
+ *  was given: an "@" is an email, mostly digits is a phone number, otherwise a
+ *  name. */
 export function ResidentSearch({ onOpen }: { onOpen: (id: string) => void }) {
     const [open, setOpen] = useState(false);
     const [value, setValue] = useState('');
@@ -164,22 +180,27 @@ export function ResidentSearch({ onOpen }: { onOpen: (id: string) => void }) {
         e.preventDefault();
         const v = value.trim();
         const isEmail = v.includes('@');
+        const isPhone = looksLikePhone(v);
         if (!v) {
-            setError('Enter a full email address or a first and last name');
+            setError('Enter a full email address, a phone number, or a first and last name');
+            return;
+        }
+        if (isPhone && v.replace(/\D/g, '').length < 10) {
+            setError('Enter the full phone number, with area code');
             return;
         }
         if (isEmail && !/\S+@\S+\.\S+/.test(v)) {
             setError('Enter the full email address');
             return;
         }
-        if (!isEmail && v.split(/\s+/).length < 2) {
+        if (!isEmail && !isPhone && v.split(/\s+/).length < 2) {
             setError('Enter both a first and a last name');
             return;
         }
         setBusy(true);
         setError('');
         try {
-            const res = await api.searchResidents(isEmail ? { email: v } : { name: v });
+            const res = await api.searchResidents(isEmail ? { email: v } : isPhone ? { phone: v } : { name: v });
             setResult({ total: res.total, reports: res.reports });
         } catch (err: any) {
             setResult(null);
@@ -218,8 +239,8 @@ export function ResidentSearch({ onOpen }: { onOpen: (id: string) => void }) {
                                 type="text"
                                 value={value}
                                 onChange={e => { setValue(e.target.value); setError(''); }}
-                                placeholder="Full email or full name"
-                                aria-label="Resident's full email address or full name"
+                                placeholder="Full email, phone, or full name"
+                                aria-label="Resident's full email address, phone number, or full name"
                                 aria-invalid={!!error}
                                 aria-describedby={error ? 'resident-search-error' : 'resident-search-note'}
                                 autoComplete="off"

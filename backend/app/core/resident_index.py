@@ -1,4 +1,4 @@
-"""Keyed lookup fingerprints ("blind indexes") for resident email and name.
+"""Keyed lookup fingerprints ("blind indexes") for resident email, phone and name.
 
 Resident PII is encrypted with AES-256-GCM and a fresh random nonce per value
 (see pii_crypto), so two reports from the same address have unrelated
@@ -44,7 +44,8 @@ logger = logging.getLogger(__name__)
 # Bumped when normalisation or the key changes; rows below it are rebuilt.
 #   1  initial
 #   2  NFKC normalisation; `.local` placeholder addresses excluded
-VERSION = 2
+#   3  phone numbers
+VERSION = 3
 
 MODULE_KEY = "resident_history"
 _ARCHIVED_NAME = "[archived]"
@@ -81,6 +82,39 @@ def normalise_email(value: Optional[str]) -> Optional[str]:
     if not local or not domain or domain == "local" or domain.endswith(".local"):
         return None
     return v
+
+
+def normalise_phone(value: Optional[str]) -> Optional[str]:
+    """Digits with the country code: "(609) 555-0142", "609.555.0142" and
+    "+1 609 555 0142" are one number. A ten-digit number is read as North
+    American (+1), which is where every town on this system is; a number
+    written with a + keeps its own country code.
+
+    Too short to be a phone number (an extension, a typo) or one repeated digit
+    ("0000000000", what a clerk types when there is none) has no fingerprint,
+    so those are not lumped together as one resident.
+    """
+    raw = unicodedata.normalize("NFKC", value or "").strip()
+    if not raw:
+        return None
+    # An extension is not part of the line: "609-555-0142 ext 12".
+    for marker in ("ext", "x", "#"):
+        cut = raw.lower().find(marker, 1)
+        if cut > 0 and sum(c.isdigit() for c in raw[:cut]) >= 10:
+            raw = raw[:cut]
+            break
+    digits = "".join(c for c in raw if c.isdigit())
+    if raw.startswith("+"):
+        pass
+    elif raw.startswith("00") and len(digits) > 11:
+        digits = digits[2:]                     # 0044... dialled internationally
+    elif len(digits) == 10:
+        digits = "1" + digits
+    elif not (len(digits) == 11 and digits.startswith("1")):
+        return None
+    if not 8 <= len(digits) <= 15 or len(set(digits[-10:])) == 1:
+        return None
+    return "+" + digits
 
 
 def normalise_name(first: Optional[str], last: Optional[str]) -> Optional[str]:
@@ -205,6 +239,11 @@ def email_index(value: Optional[str], key: Optional[bytes] = None) -> Optional[s
     return _mac(key or ensure_key(), b"email", norm) if norm else None
 
 
+def phone_index(value: Optional[str], key: Optional[bytes] = None) -> Optional[str]:
+    norm = normalise_phone(value)
+    return _mac(key or ensure_key(), b"phone", norm) if norm else None
+
+
 def name_index(first: Optional[str], last: Optional[str], key: Optional[bytes] = None) -> Optional[str]:
     norm = normalise_name(first, last)
     return _mac(key or ensure_key(), b"name", norm) if norm else None
@@ -270,8 +309,10 @@ def maintain(batch_size: int = 200) -> dict:
                     with sync_engine.begin() as conn:
                         out["cleared"] = conn.execute(text(
                             "UPDATE service_requests SET resident_email_index = NULL, "
+                            "resident_phone_index = NULL, "
                             "resident_name_index = NULL, pii_index_version = NULL "
                             "WHERE resident_email_index IS NOT NULL OR resident_name_index IS NOT NULL "
+                            "OR resident_phone_index IS NOT NULL "
                             "OR pii_index_version IS NOT NULL")).rowcount or 0
                     if out["cleared"]:
                         logger.info("[ResidentIndex] module off: erased fingerprints on %d reports", out["cleared"])
@@ -311,9 +352,11 @@ def _backfill(key: bytes, batch_size: int) -> int:
                     raw = getattr(rec, col)
                     return _decrypt_strict(raw) if raw else None
                 email = plain("_email_encrypted")
+                phone = plain("_phone_encrypted")
                 first = plain("_first_name_encrypted")
                 last = plain("_last_name_encrypted")
                 rec.resident_email_index = email_index(email, key=key)
+                rec.resident_phone_index = phone_index(phone, key=key)
                 rec.resident_name_index = name_index(first, last, key=key)
                 rec.pii_index_version = VERSION
             session.commit()

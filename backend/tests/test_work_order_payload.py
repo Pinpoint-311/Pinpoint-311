@@ -243,7 +243,7 @@ NEVER = {
     # Keyed fingerprints of the resident's email and name, for the staff-only
     # resident-history lookup. Meaningless outside this town and must not leave
     # it: a vendor holding them could link a resident's reports across exports.
-    "resident_email_index", "resident_name_index", "pii_index_version",
+    "resident_email_index", "resident_phone_index", "resident_name_index", "pii_index_version",
     # The resident's contact preference governs our own notifications only.
     "contact_opt_out",
     # Written by staff, for staff.

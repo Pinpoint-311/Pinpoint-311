@@ -157,13 +157,13 @@ export interface ResidentHistoryItem {
 }
 
 export interface ResidentHistory {
-    matched_by: 'email' | null;
+    matched_by: 'email' | 'phone' | 'email or phone' | null;
     total: number;
     reports: ResidentHistoryItem[];
 }
 
 export interface ResidentSearchResult {
-    searched_by: 'email' | 'name';
+    searched_by: 'email' | 'phone' | 'name';
     total: number;
     reports: ResidentHistoryItem[];
 }

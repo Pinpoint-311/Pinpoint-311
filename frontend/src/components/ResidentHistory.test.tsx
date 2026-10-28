@@ -69,7 +69,7 @@ describe('ResidentHistoryCard', () => {
             root.render(React.createElement(ResidentHistoryCard, { serviceRequestId: 'SR-1', onOpen: vi.fn() }));
         });
         await flush();
-        expect(host.textContent).toContain('no email address to match on');
+        expect(host.textContent).toContain('no email address or phone number to match on');
     });
 
     it('shows the server\'s refusal, such as an audit failure, instead of an empty list', async () => {
@@ -142,6 +142,20 @@ describe('ResidentSearch', () => {
         await submit();
         expect(api.searchResidents).toHaveBeenCalledWith({ name: 'Jane Doe' });
         expect(host.textContent).toContain('No matching reports you have access to');
+    });
+
+    it('treats a number as a phone number, and wants the area code', async () => {
+        await mountSearch();
+        type('555-0142');
+        await submit();
+        expect(api.searchResidents).not.toHaveBeenCalled();
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain('area code');
+
+        api.searchResidents.mockResolvedValue({ searched_by: 'phone', total: 1, reports: rows.slice(0, 1) });
+        type('(609) 555-0142');
+        await submit();
+        expect(api.searchResidents).toHaveBeenCalledWith({ phone: '(609) 555-0142' });
+        expect(host.textContent).toContain('1 report found');
     });
 
     it('says lookups are logged', async () => {

@@ -29,6 +29,26 @@ def test_email_is_normalised_before_fingerprinting():
     assert ri.normalise_email("not-an-email") is None
 
 
+@pytest.mark.parametrize("written", [
+    "(609) 555-0142", "609-555-0142", "609.555.0142", "6095550142",
+    "+1 609 555 0142", "1-609-555-0142", " 609 555 0142 ", "609-555-0142 ext 12", "(609) 555-0142 x7",
+])
+def test_one_phone_number_however_it_is_written(written):
+    assert ri.normalise_phone(written) == "+16095550142"
+
+
+def test_an_international_number_keeps_its_country_code():
+    assert ri.normalise_phone("+44 20 7946 0958") == "+442079460958"
+    assert ri.normalise_phone("0044 20 7946 0958") == "+442079460958"
+
+
+@pytest.mark.parametrize("not_a_number", ["", None, "555-0142", "12345", "0000000000", "(000) 000-0000",
+                                          "999-999-9999", "call me", "5"])
+def test_too_short_or_placeholder_numbers_have_no_fingerprint(not_a_number):
+    """A clerk's 000-000-0000 must not lump every phone-in caller together."""
+    assert ri.normalise_phone(not_a_number) is None
+
+
 def test_full_name_only():
     """One part alone would group every 'John' in town under one fingerprint."""
     assert ri.normalise_name("  Jane ", "Q  Doe") == "jane q doe"
@@ -74,6 +94,13 @@ def test_email_and_name_fingerprints_are_domain_separated(fixed_key):
     assert ri._mac(k, b"email", "a b") != ri._mac(k, b"name", "a b")
 
 
+def test_phone_fingerprints_are_domain_separated(fixed_key):
+    """A phone and an email that happen to normalise alike never collide."""
+    assert ri.phone_index("609-555-0142") == ri.phone_index("+1 (609) 555 0142")
+    assert ri.phone_index("609-555-0142") != ri.email_index("+16095550142@x.org")
+    assert ri.phone_index("609-555-0142") != ri.phone_index("609-555-0143")
+
+
 def test_search_box_name_splits_first_and_rest(fixed_key):
     assert ri.name_index_from_full("Jane  Q Doe") == ri.name_index("Jane", "Q Doe")
     assert ri.name_index_from_full("Jane") is None
@@ -114,6 +141,21 @@ def test_setting_and_scrubbing_a_record_updates_its_fingerprints(fixed_key):
     assert rec.resident_name_index is None
 
 
+def test_a_phone_is_fingerprinted_and_a_scrub_unlinks_it(fixed_key):
+    from app.models import ServiceRequest
+    from app.services.retention_scrub import apply_scrub
+
+    rec = ServiceRequest(email="manual-1@intake.local", phone="(609) 555-0142")
+    assert rec.resident_email_index is None, "placeholder address"
+    assert rec.resident_phone_index == ri.phone_index("609.555.0142")
+    rec.phone = None
+    assert rec.resident_phone_index is None
+    rec.phone = "609 555 0142"
+    apply_scrub(rec, ["phone"])
+    assert rec.resident_phone_index is None
+    assert rec.pii_index_version is None
+
+
 def test_setters_never_load_the_key(monkeypatch):
     """The setters run on the request path: no key loaded means no fingerprint
     now (maintain() fills it), never a database or KMS call."""
@@ -142,6 +184,13 @@ def test_turning_the_module_off_erases_fingerprints():
     src = inspect.getsource(ri.maintain)
     assert "SET resident_email_index = NULL" in src
     assert "resident_name_index = NULL" in src
+    assert "resident_phone_index = NULL" in src
+
+
+def test_existing_reports_are_refingerprinted_for_phone():
+    """VERSION moved, so maintain() revisits every row and fills the phone."""
+    assert ri.VERSION >= 3
+    assert "resident_phone_index = phone_index(" in inspect.getsource(ri._backfill)
 
 
 # ---- the API's safeguards ---------------------------------------------------
@@ -210,8 +259,17 @@ def test_search_is_a_post_so_pii_stays_out_of_urls():
     assert methods["/search"] == {"POST"}
 
 
-def test_the_card_matches_by_email_only():
-    """Two residents can share a name; the card must not mix them up."""
+def test_the_card_matches_by_email_or_phone_never_name():
+    """Two residents can share a name; the card must not mix them up. A
+    phone-in report has no email, so phone counts too."""
     from app.api import resident_history as rh
     src = _src(rh.history_for_request)
-    assert "resident_email_index" in src and "resident_name_index" not in src
+    assert "resident_email_index" in src and "resident_phone_index" in src
+    assert "resident_name_index" not in src
+
+
+def test_search_takes_exactly_one_of_email_phone_or_name():
+    from app.api import resident_history as rh
+    src = _src(rh.search_by_resident)
+    assert "resident_phone_index" in src
+    assert "sum(map(bool, (email, phone, name))) != 1" in src
