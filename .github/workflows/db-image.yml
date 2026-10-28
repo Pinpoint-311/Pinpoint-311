@@ -59,8 +59,10 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "${IMAGE}@${DIGEST}"
       - name: Scan what was published
+        # Counts only: run pages of a public repository are public.
         run: |
           set +e
-          scripts/vuln-scan.sh --out db-scan "${IMAGE}:15"
-          echo "Scan exit: $? (2 = findings to act on; see the report)" 
-          cat db-scan/report.md >> "$GITHUB_STEP_SUMMARY"
+          scripts/vuln-scan.sh --out db-scan "${IMAGE}:15" > db-scan.log 2>&1
+          code=$?
+          n=$(grep -cE '^\| (EXPLOITED|fix available)' db-scan/report.md 2>/dev/null || echo 0)
+          echo "Published ${IMAGE}:15 -- ${n} finding(s) to act on (scan exit ${code}). Details: scripts/vuln-scan.sh ${IMAGE}:15" >> "$GITHUB_STEP_SUMMARY"
