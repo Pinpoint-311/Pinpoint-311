@@ -737,14 +737,19 @@ export class GoogleMapRenderer implements MapRenderer {
     }
 
     destroy(): void {
-        for (const listener of this.listeners) listener.remove();
+        // Runs in a React cleanup, where a throw unmounts the whole page. When
+        // Google refuses the key or the SDK half-loads, some of these never
+        // came into being -- leaving the report form went to a blank screen
+        // instead of back to the categories. Each step stands alone.
+        const quietly = (fn: () => void) => { try { fn(); } catch { /* already gone */ } };
+        for (const listener of this.listeners) quietly(() => listener?.remove());
         this.listeners = [];
-        for (const layer of [...this.markerLayers]) layer.remove();
-        for (const layer of [...this.geoJsonLayers]) layer.remove();
-        for (const polygon of [...this.polygons]) polygon.remove();
-        for (const popup of [...this.popups]) popup.remove();
-        for (const overlay of [...this.overlays]) overlay.remove();
+        for (const layer of [...this.markerLayers]) quietly(() => layer?.remove());
+        for (const layer of [...this.geoJsonLayers]) quietly(() => layer?.remove());
+        for (const polygon of [...this.polygons]) quietly(() => polygon?.remove());
+        for (const popup of [...this.popups]) quietly(() => popup?.remove());
+        for (const overlay of [...this.overlays]) quietly(() => overlay?.remove());
         this.defaultMarkerLayer = null;
-        window.google.maps.event.clearInstanceListeners(this.map);
+        quietly(() => window.google?.maps?.event?.clearInstanceListeners(this.map));
     }
 }

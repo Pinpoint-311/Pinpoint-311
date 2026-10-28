@@ -65,7 +65,22 @@ export async function createMap(
     // vendors clustering four ways is what made the same reports group
     // differently, size differently and count differently depending on which
     // provider a town had chosen. See maps/clustering.ts.
-    return withSharedClustering(factory.createRenderer(container, config, options));
+    return withSafeDestroy(withSharedClustering(factory.createRenderer(container, config, options)));
+}
+
+/**
+ * destroy() runs in React effect cleanups, where a throw unmounts the whole
+ * page: with Google's key refused, leaving the report form crashed in the
+ * Google adapter's cleanup and the resident got a blank screen instead of the
+ * categories. Every provider's teardown is made safe here, once, rather than
+ * at the nine places that call it.
+ */
+export function withSafeDestroy(renderer: MapRenderer): MapRenderer {
+    const destroy = renderer.destroy.bind(renderer);
+    renderer.destroy = () => {
+        try { destroy(); } catch (err) { console.warn('[maps] teardown failed; ignored', err); }
+    };
+    return renderer;
 }
 
 /**

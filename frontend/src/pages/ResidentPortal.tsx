@@ -48,6 +48,7 @@ import {
     draftHasContent,
     type ResidentDraft,
 } from '../utils/residentDraft';
+import { withViewTransition } from '../utils/viewTransition';
 
 // Icon mapping for service categories
 // Category icons resolve through the shared set (components/categoryIcons.ts),
@@ -576,7 +577,7 @@ export default function ResidentPortal() {
         return true;
     }
 
-    const handleSelectService = (service: ServiceDefinition) => {
+    const handleSelectService = (service: ServiceDefinition) => withViewTransition(() => {
         setSelectedService(service);
         if (!restoreDraftFor(service)) {
             setFormData((prev) => ({ ...prev, service_code: service.service_code }));
@@ -587,7 +588,7 @@ export default function ResidentPortal() {
         setStep('form');
         updateHash(`report/${service.service_code}`);
         scrollToTop('instant');
-    };
+    });
 
     // Which road the pin landed on, shown under the map so a resident can see
     // the system agreed with them before they type anything.
@@ -856,7 +857,7 @@ export default function ResidentPortal() {
      * the logo was pressed. One function now resets all of it: the step, the
      * submission, the form, the saved draft, the scroll position and focus.
      */
-    const goHome = ({ replace = false }: { replace?: boolean } = {}) => {
+    const goHome = ({ replace = false }: { replace?: boolean } = {}) => withViewTransition(() => {
         resetForm();
         clearResidentDraft();
         setShowTrackingView(false);
@@ -865,7 +866,7 @@ export default function ResidentPortal() {
         setStep('categories');
         updateHash('', replace);
         scrollToTop('instant');
-    };
+    });
 
     // "Submit Another Request" replaces the #success entry, as it always has,
     // so Back from the fresh home page does not land on a dead confirmation.
@@ -907,7 +908,7 @@ export default function ResidentPortal() {
     return (
         <div className="min-h-screen flex flex-col">
             {/* Header Container - Reorders on mobile (banner first, then nav) */}
-            <div className="flex flex-col-reverse md:flex-col sticky top-0 z-40">
+            <div className="site-header flex flex-col-reverse md:flex-col sticky top-0 z-40">
                 {/* Navigation - Clean Mobile Header */}
                 <nav className="glass-sidebar py-3 md:py-4 px-4 md:px-6 flex items-center justify-between relative z-10" aria-label="Main navigation">
                     <button
@@ -1308,11 +1309,11 @@ export default function ResidentPortal() {
                                             users={[]}
                                             townshipBoundary={townshipBoundary}
                                             onRequestSelect={(requestId) => {
-                                                if (requestId) {
+                                                if (requestId) withViewTransition(() => {
                                                     updateHash(`track/${requestId}`);
                                                     setShowTrackingView(true);
                                                     scrollToTop('instant');
-                                                }
+                                                });
                                             }}
                                         />
                                     </div>
@@ -1326,11 +1327,11 @@ export default function ResidentPortal() {
                                     className="text-center pt-8"
                                 >
                                     <Button
-                                        onClick={() => {
+                                        onClick={() => withViewTransition(() => {
                                             setShowTrackingView(true);
                                             updateHash('track');
                                             scrollToTop('instant');
-                                        }}
+                                        })}
                                         variant="secondary"
                                         size="lg"
                                         className="px-8 py-4"
@@ -1908,9 +1909,11 @@ export default function ResidentPortal() {
                                                    left the resident on the
                                                    confirmation screen with a
                                                    button that appeared dead. */
-                                                updateHash(`track/${submittedId}`);
-                                                setShowTrackingView(true);
-                                                scrollToTop('instant');
+                                                withViewTransition(() => {
+                                                    updateHash(`track/${submittedId}`);
+                                                    setShowTrackingView(true);
+                                                    scrollToTop('instant');
+                                                });
                                             }}
                                             className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-6 py-4 font-semibold text-white
                                                        bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500

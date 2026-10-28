@@ -1206,3 +1206,19 @@ html.rtl [data-no-translate] {
     border-color: #fca5a5;
     color: #fff;
 }
+
+/* Screen-to-screen motion in the resident portal (utils/viewTransition).
+ * The header keeps its own name so it holds still while the page changes;
+ * only the content beneath it fades and rises. Short, because a resident on a
+ * phone is trying to get something done, and off entirely for reduced motion
+ * (the helper never starts a transition then; this is the belt to its braces). */
+.site-header { view-transition-name: site-header; }
+@media (prefers-reduced-motion: no-preference) {
+    ::view-transition-old(root) { animation: 140ms ease-out both pp-vt-out; }
+    ::view-transition-new(root) { animation: 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both pp-vt-in; }
+    @keyframes pp-vt-out { to { opacity: 0; } }
+    @keyframes pp-vt-in { from { opacity: 0; transform: translateY(10px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
