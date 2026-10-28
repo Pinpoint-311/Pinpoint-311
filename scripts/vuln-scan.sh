@@ -21,7 +21,20 @@
 # but do not fail, since nothing can be done about them today.
 #
 # Needs Docker. Trivy runs from a pinned image, so nothing is installed on the
-# host. Contacts the Trivy vulnerability database and CISA's KEV feed only.
+# host, and the scan itself adds no attack surface:
+#
+#   * No Docker socket. A container given the socket controls the host. Each
+#     image is exported with `docker save` by this script, as the caller, and
+#     Trivy reads the archive.
+#   * No network while scanning. The vulnerability database is downloaded once
+#     (outbound HTTPS to Trivy's registry, nothing inbound), then every scan
+#     runs with --network none and --offline-scan.
+#   * Locked-down containers: no capabilities, no privilege escalation, a
+#     read-only root, an unprivileged user, short-lived.
+#   * Nothing listens and nothing stays running. The archives live in a
+#     private temporary directory and are deleted on exit.
+#
+# The only other connection is to CISA's KEV feed, over HTTPS.
 set -euo pipefail
 
 TRIVY_IMAGE="${TRIVY_IMAGE:-aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e}"
@@ -45,7 +58,16 @@ done
 [ ${#images[@]} -gt 0 ] || { echo "No images to scan. See --help." >&2; exit 1; }
 
 mkdir -p "$OUT"
-cache="$OUT/.trivy-cache"; mkdir -p "$cache"
+cache="$(cd "$OUT" && pwd)/.trivy-cache"; mkdir -p "$cache"
+work="$(mktemp -d)"; chmod 700 "$work"
+trap 'rm -rf "$work"' EXIT
+# The same restrictions on every Trivy run.
+locked=(--rm --cap-drop ALL --security-opt no-new-privileges --read-only
+        --tmpfs /tmp:rw,noexec,nosuid,size=512m --user "$(id -u):$(id -g)"
+        -e HOME=/tmp -v "$cache":/cache)
+
+echo "Downloading the vulnerability database..."
+docker run "${locked[@]}" "$TRIVY_IMAGE" image --quiet --cache-dir /cache --download-db-only
 
 echo "Fetching CISA's Known Exploited Vulnerabilities list..."
 if ! curl -fsSL --max-time 60 "$KEV_URL" -o "$OUT/kev.json"; then
@@ -57,12 +79,16 @@ status=0
 for image in "${images[@]}"; do
   safe="$(echo "$image" | tr '/:@' '___')"
   echo "Scanning $image ..."
-  # The socket lets Trivy read images that exist only on this host (local
-  # builds); a registry image is pulled by Trivy itself when it is not.
-  if ! docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro -v "$(cd "$cache" && pwd)":/root/.cache/ \
-      "$TRIVY_IMAGE" image --quiet --scanners vuln --format json --timeout 15m "$image" > "$OUT/$safe.json"; then
-    echo "  scan failed" >&2; status=1; continue
+  # A registry image not on this host is pulled by Docker, as for any deploy.
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null || { echo "  pull failed" >&2; status=1; continue; }
+  docker save "$image" -o "$work/image.tar" || { echo "  export failed" >&2; status=1; continue; }
+  chmod 644 "$work/image.tar"
+  if ! docker run "${locked[@]}" --network none -v "$work/image.tar":/scan/image.tar:ro \
+      "$TRIVY_IMAGE" image --quiet --cache-dir /cache --skip-db-update --skip-java-db-update --offline-scan \
+      --cache-backend memory --scanners vuln --format json --timeout 15m --input /scan/image.tar > "$OUT/$safe.json"; then
+    echo "  scan failed" >&2; status=1
   fi
+  rm -f "$work/image.tar"
 done
 
 python3 - "$OUT" "${images[@]}" <<'PY' || status=$?
