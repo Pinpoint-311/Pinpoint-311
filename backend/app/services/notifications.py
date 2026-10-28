@@ -6,6 +6,7 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.image import MIMEImage
 from email.utils import formataddr, formatdate, make_msgid
 from typing import Optional, Dict, Any
 from abc import ABC, abstractmethod
@@ -157,7 +158,21 @@ class EmailProvider:
             
             if body_text:
                 msg.attach(MIMEText(body_text, "plain"))
-            msg.attach(MIMEText(body_html, "html"))
+            # The town's logo travels inside the message (see email_inline):
+            # linked, Outlook blocks it until the reader trusts the sender.
+            from app.services.email_inline import inline_images
+            html, images = inline_images(body_html)
+            if images:
+                related = MIMEMultipart("related")
+                related.attach(MIMEText(html, "html"))
+                for cid, data, subtype in images:
+                    part = MIMEImage(data, _subtype=subtype)
+                    part.add_header("Content-ID", f"<{cid}>")
+                    part.add_header("Content-Disposition", "inline", filename=f"{cid.split('@')[0]}.{subtype}")
+                    related.attach(part)
+                msg.attach(related)
+            else:
+                msg.attach(MIMEText(body_html, "html"))
             
             # A timeout: smtplib's default is none, so a mail server that stopped
             # answering held the task until Celery's 300 s hard limit killed
