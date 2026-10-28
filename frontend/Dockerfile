@@ -24,7 +24,11 @@ LABEL org.opencontainers.image.title="Pinpoint 311 Frontend" \
 # nginx:alpine is rebuilt upstream only every few weeks; Alpine's security
 # fixes land in between (libexpat, libx11 at the time of writing). Upgrading
 # here means a rebuild picks them up without waiting for the next base image.
-RUN apk upgrade --no-cache
+# SECURITY_REFRESH changes daily (build-release.sh), so this layer is never
+# reused from an older build. Cached, it silently skipped a fix: rc15's first
+# build carried an exploited brotli (CVE-2026-111497) that Alpine had fixed.
+ARG SECURITY_REFRESH=unset
+RUN echo "security refresh: ${SECURITY_REFRESH}" && apk upgrade --no-cache
 
 # Copy built assets from builder (includes third-party-licenses.txt, which
 # nginx then serves at /third-party-licenses.txt)

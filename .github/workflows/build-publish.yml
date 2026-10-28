@@ -194,6 +194,9 @@ jobs:
             echo "GIT_SHA=${{ github.sha }}"
             echo "DB_REVISION=${{ needs.stamp.outputs.db_revision }}"
             echo "MIN_DB_REVISION=${{ needs.stamp.outputs.min_db_revision }}"
+            # Daily: the gha layer cache must not stand in for today's OS
+            # security updates (see the Dockerfiles).
+            echo "SECURITY_REFRESH=$(date -u +%Y-%m-%d)"
             echo "EOF"
             if [ "${{ matrix.image }}" = "backend" ]; then
               echo "build_contexts=deploy-templates=./deploy/templates"

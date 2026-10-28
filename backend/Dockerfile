@@ -30,7 +30,10 @@ WORKDIR /app
 # Debian security fixes land between them. Without it rc14 shipped a libbrotli
 # on CISA's exploited list (CVE-2026-111497) that Debian had already fixed --
 # the frontend and redactor images were already doing this.
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y \
+# SECURITY_REFRESH changes daily (build-release.sh), so a cached copy of this
+# layer cannot quietly stand in for today's Debian security updates.
+ARG SECURITY_REFRESH=unset
+RUN echo "security refresh: ${SECURITY_REFRESH}" && apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y \
     tesseract-ocr \
     libgl1 \
     libglib2.0-0 \

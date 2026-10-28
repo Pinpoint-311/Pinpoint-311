@@ -132,6 +132,11 @@ STAMP_ARGS=(
     --build-arg "GIT_SHA=${GIT_SHA}"
     --build-arg "DB_REVISION=${DB_REVISION}"
     --build-arg "MIN_DB_REVISION=${MIN_DB_REVISION}"
+    # Re-runs the OS security-update layer once a day instead of reusing a
+    # cached one from whenever it last changed (see the Dockerfiles).
+    --build-arg "SECURITY_REFRESH=$(date -u +%Y-%m-%d)"
+    # The newest base image, not whatever copy this machine pulled last.
+    --pull
 )
 [ -n "$PLATFORM" ] && STAMP_ARGS+=(--platform "$PLATFORM")
 
