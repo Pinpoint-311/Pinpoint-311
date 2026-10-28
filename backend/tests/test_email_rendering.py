@@ -659,3 +659,18 @@ def test_the_brand_gradient_never_costs_the_label_its_contrast():
         floor = min(4.5, L.contrast(fg, brand))
         for stop in L.brand_stops(brand):
             assert L.contrast(fg, stop) >= floor, (brand, stop)
+
+
+def test_outlook_on_windows_gets_a_font_it_has():
+    """Word reads only the first family in a stack. Inter is rarely installed,
+    so every message fell to Times New Roman; an [if mso] block hands Word
+    Segoe UI, and also pins 96 DPI so the layout is not rescaled."""
+    from app.services import email_layout as el
+    html = el.render_html(township_name="Maple Ridge", logo_url=None, primary_color="#3b5998",
+                          title="t", blocks=[el.paragraph("Hello")])
+    mso = html[html.index("<!--[if mso]>"):html.index("<![endif]-->")]
+    assert "font-family: 'Segoe UI', Arial, sans-serif !important" in mso
+    assert "<o:PixelsPerInch>96</o:PixelsPerInch>" in mso
+    assert 'xmlns:o="urn:schemas-microsoft-com:office:office"' in html
+    # Colours that survive clients which drop CSS, and the junk folder's conversion.
+    assert 'bgcolor="#3b5998"' in html

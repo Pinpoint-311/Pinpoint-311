@@ -145,6 +145,13 @@ MAX_WIDTH = 600
 FONT = ("Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "
         "'Helvetica Neue', Arial, sans-serif")
 
+# Outlook on Windows reads only the FIRST family in a stack. Inter is rarely
+# installed, so it fell straight to Times New Roman and every message looked
+# like a 1998 memo -- the "looks different and not as good" a town's staff
+# reported after trusting the sender. Word gets this instead, through an
+# [if mso] block that no other client reads.
+MSO_FONT = "'Segoe UI', Arial, sans-serif"
+
 RTL_LANGUAGES = {"ar", "he", "fa", "ur", "yi", "ps", "dv", "ku", "sd", "ug"}
 
 # Corner radii, in the console's proportions. Word squares all of them.
@@ -758,7 +765,7 @@ def render_html(
                 f'text-transform:uppercase;{_BREAK}">{esc(tagline)}</p>') if tagline else ""
 
     return f"""<!DOCTYPE html>
-<html lang="{esc(lang)}"{dir_attr} xmlns="http://www.w3.org/1999/xhtml">
+<html lang="{esc(lang)}"{dir_attr} xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -766,6 +773,13 @@ def render_html(
   <meta name="color-scheme" content="light dark">
   <meta name="supported-color-schemes" content="light dark">
   <title>{esc(title or township_name)}</title>
+  <!--[if mso]>
+  <noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+  <style type="text/css">
+    body, table, td, th, p, a, span, li, h1, h2, h3 {{ font-family: {MSO_FONT} !important; }}
+    table {{ border-collapse: collapse; }}
+  </style>
+  <![endif]-->
   <style>
     :root {{ color-scheme: light dark; supported-color-schemes: light dark; }}
     body, table, td, p, h1, h2, h3, a {{ -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }}
@@ -780,12 +794,12 @@ def render_html(
 </head>
 <body class="es-page"{dir_attr} style="margin:0;padding:0;width:100%;background-color:{LIGHT['page']};color:{LIGHT['text']};font-family:{FONT};">
 {pre}
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="es-page" style="background-color:{LIGHT['page']};color:{LIGHT['text']};">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="es-page" bgcolor="{LIGHT['page']}" style="background-color:{LIGHT['page']};color:{LIGHT['text']};">
   <tr>
     <td align="center" style="padding:32px 12px;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="{MAX_WIDTH}"{dir_attr} class="es-shell" style="width:{MAX_WIDTH}px;max-width:{MAX_WIDTH}px;">
         <tr>
-          <td align="center" class="es-head" style="{masthead_bg}color:{brand_fg};padding:34px 28px 30px 28px;border-radius:{R_CARD}px {R_CARD}px 0 0;">
+          <td align="center" class="es-head" bgcolor="{brand}" style="{masthead_bg}color:{brand_fg};padding:34px 28px 30px 28px;border-radius:{R_CARD}px {R_CARD}px 0 0;">
             {logo_html}
             <h1 style="{_text(brand_fg, 26, '700', '1.25', '-.3px')}{_BREAK}">{town}</h1>
             {tag_html}
@@ -795,7 +809,7 @@ def render_html(
           <td style="{hair_bg}color:{hair_solid};height:4px;line-height:4px;font-size:0;">&nbsp;</td>
         </tr>
         <tr>
-          <td class="es-card es-pad" style="background-color:{LIGHT['surface']};color:{LIGHT['text']};border:1px solid {LIGHT['border']};border-top:0;border-radius:0 0 {R_CARD}px {R_CARD}px;padding:32px 28px 14px 28px;">
+          <td class="es-card es-pad" bgcolor="{LIGHT['surface']}" style="background-color:{LIGHT['surface']};color:{LIGHT['text']};border:1px solid {LIGHT['border']};border-top:0;border-radius:0 0 {R_CARD}px {R_CARD}px;padding:32px 28px 14px 28px;">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
               {body}
             </table>

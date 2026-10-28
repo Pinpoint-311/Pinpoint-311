@@ -6,7 +6,7 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
 from typing import Optional, Dict, Any
 from abc import ABC, abstractmethod
 
@@ -147,6 +147,13 @@ class EmailProvider:
             # with 501 "Was expecting MAIL arg syntax of FROM:<address>".
             msg["From"] = formataddr((sender_name, self.from_email))
             msg["To"] = to
+            # Both required or expected by RFC 5322, and smtplib adds neither.
+            # A relay may fill them in, but a missing Date or Message-ID is a
+            # standard spam-filter penalty, and Microsoft 365 weighs it --
+            # a town's staff found these in Junk. Message-ID is minted in the
+            # sending domain, which is the one SPF and DKIM vouch for.
+            msg["Date"] = formatdate(localtime=False)
+            msg["Message-ID"] = make_msgid(domain=(self.from_email or "").rpartition("@")[2] or None)
             
             if body_text:
                 msg.attach(MIMEText(body_text, "plain"))
