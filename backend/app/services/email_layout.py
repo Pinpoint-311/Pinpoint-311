@@ -745,11 +745,19 @@ def render_html(
         f'padding-bottom:6px;{_BREAK}">{esc(line)}</p>'
         for line in footer_lines if line)
 
+    # The inbox preview line. Hidden by CSS, so it ends with a full stop and
+    # reads as a sentence where CSS is ignored: Outlook's Junk folder converts
+    # the message to plain text and shows it as the first line. It used to be
+    # padded with ninety invisible spacing characters to keep body text out of
+    # the preview, and in that Junk view they printed as a line of boxes above
+    # the town's name -- the first thing a town's staff saw.
     pre = ""
     if preheader:
+        line = preheader.strip()
+        if line and line[-1] not in ".!?…。":
+            line += "."
         pre = (f'<div style="display:none;font-size:1px;line-height:1px;max-height:0;'
-               f'max-width:0;opacity:0;overflow:hidden;">{esc(preheader)}'
-               f'{"&#8199;&#65279;&#847; " * 30}</div>')
+               f'max-width:0;opacity:0;overflow:hidden;mso-hide:all;">{esc(line)}</div>')
 
     # The masthead's gradient sits on top of a solid `brand`; the hairline
     # beneath it is the console's `setup-panel::before` accent, and it too has a

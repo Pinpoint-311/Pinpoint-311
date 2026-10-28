@@ -674,3 +674,16 @@ def test_outlook_on_windows_gets_a_font_it_has():
     assert 'xmlns:o="urn:schemas-microsoft-com:office:office"' in html
     # Colours that survive clients which drop CSS, and the junk folder's conversion.
     assert 'bgcolor="#3b5998"' in html
+
+
+def test_the_preview_line_reads_cleanly_where_css_is_ignored():
+    """Outlook's Junk folder shows a plain-text conversion that ignores
+    display:none. The preview line used to carry ninety invisible spacing
+    characters, which printed there as a row of boxes above the town's name."""
+    from app.services import email_layout as el
+    html = el.render_html(township_name="Maple Ridge", logo_url=None, primary_color="#3b5998",
+                          title="t", blocks=[el.paragraph("Hello")], preheader="SR-2026-0184 - Pothole")
+    for invisible in ("&#8199;", "&#65279;", "&#847;", " ", "﻿", "͏"):
+        assert invisible not in html
+    assert "SR-2026-0184 - Pothole.</div>" in html
+    assert "mso-hide:all" in html
