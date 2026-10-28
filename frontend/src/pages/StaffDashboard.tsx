@@ -78,6 +78,7 @@ import NotificationSettings from '../components/NotificationSettings';
 import ManualIntake from '../components/ManualIntake';
 import ActivityFeed from '../components/ActivityFeed';
 import RedirectStatsPanel from '../components/RedirectStatsPanel';
+import { matchesSearch } from '../utils/searchMatch';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -448,13 +449,8 @@ export default function StaffDashboard() {
 
         // Apply search filter
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase();
             filtered = filtered.filter(r =>
-                r.service_request_id.toLowerCase().includes(query) ||
-                r.description?.toLowerCase().includes(query) ||
-                r.address?.toLowerCase().includes(query) ||
-                r.service_name?.toLowerCase().includes(query)
-            );
+                matchesSearch(searchQuery, [r.service_request_id, r.description, r.address, r.service_name]));
         }
 
         // Apply department filter

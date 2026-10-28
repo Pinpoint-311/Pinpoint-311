@@ -30,6 +30,7 @@ import { CommentCard, CommentEmptyState, CommentSkeleton } from './commentUI';
 import RequestDetailMap from './RequestDetailMap';
 import PhotoLightbox from './PhotoLightbox';
 import { RawMapsConfig, mapProviderReady, resolveMapProviderConfig } from '../maps';
+import { matchesSearch } from '../utils/searchMatch';
 
 type StatusFilter = 'all' | 'open' | 'in_progress' | 'closed';
 
@@ -378,13 +379,8 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
 
         // Filter by search query
         if (!searchQuery) return true;
-        const query = searchQuery.toLowerCase();
-        return (
-            r.service_request_id.toLowerCase().includes(query) ||
-            r.service_name.toLowerCase().includes(query) ||
-            r.address?.toLowerCase().includes(query) ||
-            r.description.toLowerCase().includes(query)
-        );
+        // "17 Slayback Drive" finds "17 Slayback Dr": see utils/searchMatch.
+        return matchesSearch(searchQuery, [r.service_request_id, r.service_name, r.address, r.description]);
     });
 
     const formatDate = (dateString: string | null) => {
