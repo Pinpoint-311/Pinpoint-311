@@ -4851,9 +4851,6 @@ async def configure_domain(
     """Point the town's own domain at this deployment, and make Caddy serve it."""
     from app.core.managed import ensure_not_managed
     ensure_not_managed("Domain/DNS configuration")  # platform-managed in hosted mode (A1)
-    import httpx
-
-    settings = await read_settings_row(db, create=True)
 
     # One snippet, in the directory the base Caddyfile already imports.
     #
@@ -4863,23 +4860,30 @@ async def configure_domain(
     # pointed the frontend at `frontend:5173` -- the Vite dev server -- so a
     # reload that worked would have returned 502 for every page.
     from app.services.caddy_config import (
-        InvalidDomain, SNIPPET_NAME, describe_reload, normalise_domain, render_snippet,
+        InvalidDomain, describe_not_served, describe_reload, normalise_domain,
+        render_snippet, snippet_name,
     )
 
     try:
         domain = normalise_domain(domain)
+        snippet = render_snippet(domain)
     except InvalidDomain as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError:
+        # CADDY_UPSTREAM_* is set to something that is not host:port. Refuse
+        # before writing anything a shared proxy would parse.
+        raise HTTPException(status_code=500, detail="This server's proxy settings are not valid.")
 
+    settings = await read_settings_row(db, create=True)
     settings.custom_domain = domain
     await db.commit()
 
     snippet_dir = os.environ.get("CADDY_TENANT_PATH", "/etc/caddy/tenants")
-    snippet_path = os.path.join(snippet_dir, SNIPPET_NAME)
+    snippet_path = os.path.join(snippet_dir, snippet_name())
     try:
         os.makedirs(snippet_dir, exist_ok=True)
         with open(snippet_path, "w") as handle:
-            handle.write(render_snippet(domain))
+            handle.write(snippet)
     except OSError as exc:
         # The domain is saved either way -- it is what the emails and the
         # portal links use. Say which half worked rather than rolling back a
@@ -4893,18 +4897,33 @@ async def configure_domain(
             **describe_reload(False, "the reverse proxy config could not be written"),
         }
 
-    # Ask Caddy to pick it up. The admin endpoint has to be reachable for this
-    # to work at all, which is why the shipped Caddyfile now sets
-    # `admin 0.0.0.0:2019` -- it defaults to localhost inside Caddy's own
-    # container, so this call was refused every time it has ever been made.
-    reload_ok, detail = False, ""
+    reload_ok, detail = await _reload_caddy()
+    if reload_ok and await _caddy_serves(domain) is False:
+        return {"status": "partial", "domain": domain, "url": f"https://{domain}",
+                **describe_not_served(domain)}
+    return {
+        "status": "success" if reload_ok else "partial",
+        "domain": domain,
+        "url": f"https://{domain}",
+        **describe_reload(reload_ok, detail),
+    }
+
+
+async def _reload_caddy():
+    """Ask Caddy to re-read its config. (ok, detail)
+
+    The admin endpoint has to be reachable for this to work at all, which is
+    why the shipped Caddyfile sets `admin 0.0.0.0:2019` -- it defaults to
+    localhost inside Caddy's own container, so this call was refused every
+    time it had ever been made.
+    """
+    import httpx
     try:
         caddyfile_path = os.environ.get("CADDYFILE_PATH", "/etc/caddy/Caddyfile")
         caddyfile_content = None
         if os.path.exists(caddyfile_path):
             with open(caddyfile_path, "r", encoding="utf-8") as f:
                 caddyfile_content = f.read()
-
         async with httpx.AsyncClient(timeout=10.0) as client:
             if caddyfile_content:
                 response = await client.post(
@@ -4917,18 +4936,25 @@ async def configure_domain(
                     f"{CADDY_ADMIN}/load",
                     headers={"Cache-Control": "must-revalidate"},
                 )
-            reload_ok = response.status_code in (200, 204)
-            if not reload_ok:
-                detail = f"the proxy answered {response.status_code}"
+        if response.status_code in (200, 204):
+            return True, ""
+        return False, f"the proxy answered {response.status_code}"
     except Exception as exc:
-        detail = f"the proxy could not be reached ({type(exc).__name__})"
+        return False, f"the proxy could not be reached ({type(exc).__name__})"
 
-    return {
-        "status": "success" if reload_ok else "partial",
-        "domain": domain,
-        "url": f"https://{domain}",
-        **describe_reload(reload_ok, detail),
-    }
+
+async def _caddy_serves(domain: str):
+    """True or False when Caddy can be asked, None when it cannot."""
+    import httpx
+    from app.services.caddy_config import serves
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(f"{CADDY_ADMIN}/config/apps/http/servers")
+        if response.status_code != 200:
+            return None
+        return serves(response.json(), domain)
+    except Exception:
+        return None
 
 
 @router.get("/domain/status")
@@ -4936,23 +4962,26 @@ async def get_domain_status(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(get_current_admin)
 ):
-    """Get current domain configuration status"""
+    """The saved domain, whether the web server is serving it, and the address
+    DNS should point at."""
+    from app.core.config import get_settings as _app_settings
     result = await db.execute(select(SystemSettings).order_by(SystemSettings.id).limit(1))
     settings = result.scalar_one_or_none()
-    
+    domain = settings.custom_domain if settings else None
+    managed = bool(_app_settings().managed_mode)
+
     return {
-        "custom_domain": settings.custom_domain if settings else None,
+        "custom_domain": domain,
+        # None when Caddy cannot be asked (a hosted town, or a proxy elsewhere).
+        "serving": None if (managed or not domain) else await _caddy_serves(domain),
+        "managed": managed,
         # Was a hardcoded IP of one particular machine, which is wrong for
         # every self-hosted town and is the address they are told to point DNS
-        # at. Read from the environment, and absent rather than confidently
-        # wrong when nothing has set it.
-        # Environment first for a deployment that knows its own answer -- behind
-        # a NAT the address to publish is not the one DNS returns. Otherwise
-        # resolved from this deployment's own hostname, which is right for an
-        # ordinary VM and is how the town gets an answer without configuring
-        # anything. Still absent rather than confidently wrong when neither
-        # works.
-        "server_ip": (
+        # at. Environment first for a deployment that knows its own answer --
+        # behind a NAT the address to publish is not the one DNS returns.
+        # Otherwise resolved from this deployment's own hostname. Still absent
+        # rather than confidently wrong when neither works.
+        "server_ip": None if managed else (
             os.environ.get("PUBLIC_IP")
             or os.environ.get("SERVER_IP")
             or _resolve_public_ip(await public_origin(db))

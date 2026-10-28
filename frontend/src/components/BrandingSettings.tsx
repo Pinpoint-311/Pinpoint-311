@@ -221,13 +221,17 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
     // The address DNS should point at comes from this deployment, never a
     // hardcoded IP: every town runs on its own server.
     const [serverIp, setServerIp] = useState<string | null>(null);
-    useEffect(() => {
-        let live = true;
-        api.getDomainStatus()
-            .then((s) => { if (live) setServerIp(s.server_ip || null); })
-            .catch(() => { /* unknown: the copy below says so */ });
-        return () => { live = false; };
-    }, []);
+    // The saved domain and whether the web server is actually serving it --
+    // "saved" and "live" are different, and the page used to say neither.
+    const [domainState, setDomainState] = useState<{ domain: string | null; serving: boolean | null; managed: boolean }>(
+        { domain: null, serving: null, managed: false });
+    const loadDomainStatus = () => api.getDomainStatus()
+        .then((s) => {
+            setServerIp(s.server_ip || null);
+            setDomainState({ domain: s.custom_domain || null, serving: s.serving ?? null, managed: !!s.managed });
+        })
+        .catch(() => { /* unknown: the copy below says so */ });
+    useEffect(() => { void loadDomainStatus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     const ipLabel = serverIp ?? "this server's public IP address";
     const domainInputRef = useRef<HTMLInputElement>(null);
 
@@ -292,18 +296,24 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
             if (result.status === 'success') {
                 void dialog.alert({
                     title: 'Domain configured',
-                    message: `${result.message} Your site will be available at ${result.url}. ` +
-                        'The HTTPS certificate is being set up automatically.',
+                    message: (
+                        <>
+                            {result.message} Your site will be available at {result.url}.
+                            {result.also_update ? <><br /><br /><strong>Next:</strong> {result.also_update}</> : null}
+                        </>
+                    ),
                     variant: 'info',
                 });
             } else if (result.status === 'partial') {
+                const step = result.next_step || '';
                 void dialog.alert({
                     title: 'One more step',
                     message: (
                         <>
-                            {result.message} Next step: {result.next_step || 'Restart the Caddy container'}.{' '}
-                            On the server, in the Pinpoint 311 folder, run{' '}
-                            <code className="font-mono">docker compose restart caddy</code>.
+                            {result.message}{' '}
+                            {/^docker /.test(step)
+                                ? <>On the server, in the Pinpoint 311 folder, run <code className="font-mono">{step}</code>.</>
+                                : step ? `Next step: ${step}.` : null}
                         </>
                     ),
                     variant: 'warning',
@@ -315,6 +325,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
             void dialog.alert({ title: "Domain not configured", message: err.message || 'Something went wrong. Try again.', variant: 'warning' });
         } finally {
             setIsLoading(false);
+            void loadDomainStatus();
         }
     };
 
@@ -407,12 +418,30 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                         Connect your own domain (for example, {DOMAIN_EXAMPLE}) to this 311 portal.
                     </p>
 
+                    {domainState.managed ? (
+                        <div className="p-4 rounded-xl bg-white/5 border border-white/10" role="note">
+                            <p className="text-sm font-medium text-white mb-1">Set by your hosting team</p>
+                            <p className="text-sm text-white/70">
+                                This site is hosted for your town, so its address is managed there. To use your
+                                own domain{domainState.domain ? <> (currently <code className="text-primary-300">{domainState.domain}</code>)</> : null},
+                                contact your hosting team.
+                            </p>
+                        </div>
+                    ) : (
                     <div className="space-y-4">
                         <div className="p-4 rounded-xl bg-white/5 border border-white/10">
                             <p className="text-sm font-medium text-white mb-2">Current URL</p>
                             <code className="text-primary-300 text-sm bg-black/30 px-2 py-1 rounded break-all">
                                 {window.location.origin}
                             </code>
+                            {domainState.domain && (
+                                <p className="text-sm text-white/70 mt-3" role="status">
+                                    Custom domain <code className="text-primary-300">{domainState.domain}</code>:{' '}
+                                    {domainState.serving === true ? 'live.'
+                                        : domainState.serving === false ? 'saved, but the web server is not serving it yet.'
+                                        : 'saved.'}
+                                </p>
+                            )}
                         </div>
 
                         <div className="p-4 rounded-xl bg-primary-500/10 border border-primary-500/20">
@@ -475,6 +504,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                             </table>
                         </div>
                     </div>
+                    )}
                 </section>
             </Card>
 

@@ -1245,6 +1245,8 @@ class ApiClient {
         url?: string;
         reload_success?: boolean;
         next_step?: string | null;
+        /** What else has to change with the domain (the sign-in provider). */
+        also_update?: string | null;
     }> {
         return this.request(`/system/domain/configure?domain=${encodeURIComponent(domain)}`, {
             method: 'POST',
@@ -1252,7 +1254,11 @@ class ApiClient {
     }
 
     async getDomainStatus(): Promise<{
-        configured_domains: Array<{ domain: string; has_ssl: boolean }>;
+        custom_domain: string | null;
+        /** Whether the web server serves it; null when that cannot be asked. */
+        serving: boolean | null;
+        /** Hosted by the state: the hosting team sets the domain, not this page. */
+        managed: boolean;
         server_ip: string | null;
     }> {
         return this.request('/system/domain/status');

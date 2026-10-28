@@ -195,3 +195,41 @@ def test_a_successful_reload_does_not_ask_for_a_restart():
     that had in fact done nothing."""
     told = describe_reload(True)
     assert told["reloaded"] is True and told["next_step"] is None
+
+
+# ---- several deployments behind one Caddy ----
+
+def test_each_deployment_can_name_its_own_snippet_and_upstreams(monkeypatch):
+    """Two stacks writing custom-domain.caddy into one folder replaced each
+    other, and `backend:8000` sent the second town's domain to the first
+    town's site."""
+    from app.services.caddy_config import snippet_name
+    monkeypatch.setenv("CADDY_SNIPPET_NAME", "pilot-domain.caddy")
+    monkeypatch.setenv("CADDY_UPSTREAM_BACKEND", "pinpoint-pilot-backend-1:8000")
+    monkeypatch.setenv("CADDY_UPSTREAM_FRONTEND", "pinpoint-pilot-frontend-1:80")
+    assert snippet_name() == "pilot-domain.caddy"
+    snippet = render_snippet("311.town.gov", primary_domain="other.example.org")
+    assert "import pinpoint_site pinpoint-pilot-backend-1:8000 pinpoint-pilot-frontend-1:80" in snippet
+
+
+@pytest.mark.parametrize("name", ["../Caddyfile", "x.conf", "a/b.caddy", ".caddy"])
+def test_a_snippet_name_that_is_not_a_plain_caddy_file_falls_back(monkeypatch, name):
+    from app.services.caddy_config import snippet_name
+    monkeypatch.setenv("CADDY_SNIPPET_NAME", name)
+    assert snippet_name() == SNIPPET_NAME
+
+
+def test_an_upstream_that_is_not_host_port_is_refused(monkeypatch):
+    monkeypatch.setenv("CADDY_UPSTREAM_BACKEND", "evil {\n}")
+    with pytest.raises(ValueError):
+        render_snippet("311.town.gov", primary_domain="other.example.org")
+
+
+def test_serving_is_read_from_the_loaded_config_not_assumed():
+    """A reload succeeds even when the snippet sits in a folder Caddy never
+    imports; only the loaded routes say whether the domain is served."""
+    from app.services.caddy_config import serves
+    config = {"srv0": {"routes": [{"match": [{"host": ["311.Town.gov"]}], "handle": []}]}}
+    assert serves(config, "311.town.gov")
+    assert not serves(config, "other.town.gov")
+    assert not serves({}, "311.town.gov")

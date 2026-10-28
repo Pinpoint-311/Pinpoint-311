@@ -52,6 +52,60 @@ _HOSTNAME = re.compile(
 # Snippet filename, inside the directory the base Caddyfile imports.
 SNIPPET_NAME = "custom-domain.caddy"
 
+# Several deployments can share one Caddy and one snippet directory. Each then
+# needs its own file -- with one shared name, the second town to save a domain
+# replaced the first town's -- and its own upstreams: `backend:8000` resolves
+# to whichever stack Caddy shares a network with, so a second town's domain
+# served the first town's site. The defaults are the single-deployment case.
+
+
+def snippet_name() -> str:
+    import os
+    name = os.environ.get("CADDY_SNIPPET_NAME", "").strip() or SNIPPET_NAME
+    # A file name, not a path, and one the base file's `*.caddy` glob picks up.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.caddy", name):
+        return SNIPPET_NAME
+    return name
+
+
+def upstreams() -> tuple:
+    """(backend, frontend) as Caddy should reach this deployment."""
+    import os
+    backend = os.environ.get("CADDY_UPSTREAM_BACKEND", "").strip() or "backend:8000"
+    frontend = os.environ.get("CADDY_UPSTREAM_FRONTEND", "").strip() or "frontend:80"
+    for value in (backend, frontend):
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}:[0-9]{1,5}", value):
+            raise ValueError(f"not a host:port upstream: {value!r}")
+    return backend, frontend
+
+
+def serves(config: object, domain: str) -> bool:
+    """Whether a loaded Caddy JSON config routes `domain` anywhere.
+
+    A reload that succeeds proves only that Caddy accepted its config, not that
+    the config includes the file this deployment wrote: a snippet written to a
+    folder Caddy does not import reloads cleanly and serves nothing.
+    """
+    found = False
+
+    def walk(node):
+        nonlocal found
+        if found:
+            return
+        if isinstance(node, dict):
+            hosts = node.get("host")
+            if isinstance(hosts, list) and domain in [str(h).lower() for h in hosts]:
+                found = True
+                return
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(config)
+    return found
+
 
 class InvalidDomain(ValueError):
     """The value is not a hostname we will write into a server config."""
@@ -81,8 +135,8 @@ def normalise_domain(value: Optional[str]) -> str:
     return candidate
 
 
-def render_snippet(domain: str, *, backend: str = "backend:8000",
-                   frontend: str = "frontend:80",
+def render_snippet(domain: str, *, backend: Optional[str] = None,
+                   frontend: Optional[str] = None,
                    primary_domain: Optional[str] = None) -> str:
     """One site block for the town's domain.
 
@@ -96,6 +150,10 @@ def render_snippet(domain: str, *, backend: str = "backend:8000",
     and this file cannot quietly ship a weaker one.
     """
     domain = normalise_domain(domain)
+    if backend is None or frontend is None:
+        default_backend, default_frontend = upstreams()
+        backend = backend or default_backend
+        frontend = frontend or default_frontend
     if not primary_domain:
         import os
         primary_domain = os.environ.get("DOMAIN", "").strip()
@@ -134,6 +192,21 @@ SSO_CALLBACK_REMINDER = (
     "do, signing in will fail on the provider's own error page rather than "
     "on this one."
 )
+
+
+def describe_not_served(domain: str) -> dict:
+    """Caddy reloaded, but the new config does not include this site."""
+    return {
+        "reloaded": True,
+        "message": (
+            f"The domain is saved, but the web server is not serving {domain}: it "
+            "reloaded without the file this site wrote, so this server's proxy "
+            "does not read that folder."
+        ),
+        "next_step": ("Ask whoever runs this server to have the proxy import this "
+                      "site's domain file, then select Configure Domain again"),
+        "also_update": SSO_CALLBACK_REMINDER,
+    }
 
 
 def describe_reload(ok: bool, detail: str = "") -> dict:

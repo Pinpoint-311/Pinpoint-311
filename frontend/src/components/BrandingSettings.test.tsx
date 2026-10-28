@@ -6,13 +6,14 @@ import { useState } from 'react';
 import BrandingSettings, { type BrandingForm } from './BrandingSettings';
 import { DialogProvider } from './DialogProvider';
 import { validateDomain, validateSocialUrl } from './brandingValidation';
+import { api } from '../services/api';
 import adminConsoleSource from '../pages/AdminConsole.tsx?raw';
 
 vi.mock('../services/api', () => ({
     api: {
         uploadImage: vi.fn(async () => ({ url: '/uploads/logo.png', filename: 'logo.png' })),
         configureDomain: vi.fn(),
-        getDomainStatus: vi.fn(async () => ({ configured_domains: [], server_ip: '203.0.113.10' })),
+        getDomainStatus: vi.fn(async () => ({ custom_domain: null, serving: null, managed: false, server_ip: '203.0.113.10' })),
     },
 }));
 
@@ -113,6 +114,24 @@ describe('custom domain (3.3.1, 3.3.3)', () => {
         const field = screen.getByLabelText('Custom domain');
         const ids = field.getAttribute('aria-describedby')!;
         expect(document.getElementById(ids)!.textContent).toMatch(/DNS records/);
+    });
+});
+
+describe('custom domain state', () => {
+    it('a hosted town is told who sets its domain, and gets no button that cannot work', async () => {
+        vi.mocked(api.getDomainStatus).mockResolvedValueOnce(
+            { custom_domain: '311.town.gov', serving: null, managed: true, server_ip: null });
+        render(<Harness />);
+        expect(await screen.findByText('Set by your hosting team')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Configure Domain' })).toBeNull();
+        expect(screen.queryByLabelText('Custom domain')).toBeNull();
+    });
+
+    it('says whether the saved domain is actually being served', async () => {
+        vi.mocked(api.getDomainStatus).mockResolvedValueOnce(
+            { custom_domain: '311.town.gov', serving: false, managed: false, server_ip: '203.0.113.10' });
+        render(<Harness />);
+        expect(await screen.findByText(/not serving it yet/)).toBeTruthy();
     });
 });
 
