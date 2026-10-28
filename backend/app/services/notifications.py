@@ -712,7 +712,9 @@ class NotificationService:
         primary_color: str,
         portal_url: str,
         language: str = "en",
-        step_dates=None
+        step_dates=None,
+        address=None,
+        closed_substatus=None
     ):
         """
         Send branded status update notification with completion photo support.
@@ -733,7 +735,9 @@ class NotificationService:
             completion_photo_url=completion_photo_url,
             portal_url=portal_url,
             language=language,
-            step_dates=step_dates
+            step_dates=step_dates,
+            address=address,
+            closed_substatus=closed_substatus
         )
         
         if email:
@@ -793,6 +797,7 @@ class NotificationService:
         portal_url: str,
         language: str = "en",
         step_dates=None,
+        address=None,
         status=None
     ):
         """
@@ -812,6 +817,7 @@ class NotificationService:
             portal_url=portal_url,
             language=language,
             step_dates=step_dates,
+            address=address,
             status=status
         )
         

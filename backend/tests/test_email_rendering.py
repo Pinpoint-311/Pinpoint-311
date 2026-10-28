@@ -700,8 +700,9 @@ def test_request_timeline_dates_and_staff_words():
     html, text = msg["html"], msg["text"]
     for word in ("Open", "In progress", "Closed", "Oct 28", "Oct 29"):
         assert word in html, word
-    assert "[x] In progress  (Oct 29)" in text
-    assert "[ ] Closed" in text
+    assert "✓ In progress · Oct 29" in text
+    assert "○ Closed" in text
+    assert "=====" not in text  # rules read as noise in a proportional font
     closed = build_status_update_email("Maple Ridge", None, "#6366f1", "SR-1", "Pothole",
                                        "in_progress", "closed", "Patched.", None,
                                        "https://311.example",
@@ -725,3 +726,25 @@ def test_white_button_text_clears_aa_on_the_default_indigo():
     import re
     solid = re.search(r'<td align="center" bgcolor="(#[0-9a-f]{6})"', html).group(1)
     assert el.contrast("#ffffff", solid) >= 4.5
+
+
+def test_closed_without_a_fix_is_not_called_resolved():
+    """A request closed as referred or no-action must not tell the resident it
+    was fixed."""
+    from app.services.email_templates import build_status_update_email
+    msg = build_status_update_email("Maple Ridge", None, "#6366f1", "SR-1", "Streetlight out",
+                                    "open", "closed", None, None, "https://311.example",
+                                    address="Route 72", closed_substatus="third_party")
+    assert "Referred to another agency" in msg["html"]
+    assert "Your request is closed" in msg["html"]
+    assert "resolved" not in msg["html"].lower().split("<body", 1)[1]
+    assert "Route 72" in msg["text"]
+
+
+def test_stats_rows_do_not_share_columns():
+    """A short last row of tiles must not widen the first column of the row
+    above (German labels collapsed to a letter per line)."""
+    from app.services import email_layout as el
+    html = el.render_html(township_name="T", logo_url=None, primary_color="#6366f1", title="t",
+                          blocks=[el.stats([("a", 1), ("b", 2), ("c", 3), ("d", 4)])])
+    assert html.count("table-layout:fixed") == 2

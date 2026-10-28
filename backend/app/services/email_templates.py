@@ -57,6 +57,11 @@ EMAIL_I18N = {
         # The timeline's last step before a request is closed. The staff
         # portal's three statuses are Open, In Progress and Closed.
         "step_closed": "Closed",
+        # How a closed request was closed, when it was not fixed: the staff
+        # portal's "No Action Needed" and "Referred", said to a resident.
+        "status_no_action": "Closed, no action needed",
+        "status_third_party": "Referred to another agency",
+        "headline_closed_other": "Your request is closed",
         "update_on_request": "Update on your request",
         "new_reply_on_request": "New reply on your request",
         "headline_open": "Your request is open",
@@ -84,6 +89,9 @@ EMAIL_I18N = {
     },
     "es": {
         "step_closed": "Cerrada",
+        "status_no_action": "Cerrada, no se requiere acción",
+        "status_third_party": "Remitida a otra agencia",
+        "headline_closed_other": "Su solicitud está cerrada",
         "update_on_request": "Novedades sobre su solicitud",
         "new_reply_on_request": "Nueva respuesta a su solicitud",
         "headline_open": "Su solicitud está abierta",
@@ -438,7 +446,11 @@ def staff_status_label(status, substatus=None) -> str:
         value, str(value).replace("_", " ").capitalize() or "Unknown")
 
 
-def _status_label(new_status: str, i18n: Dict[str, str]) -> str:
+def _status_label(new_status: str, i18n: Dict[str, str],
+                  closed_substatus: Optional[str] = None) -> str:
+    if new_status == "closed" and closed_substatus in ("no_action", "third_party"):
+        return i18n.get(f"status_{closed_substatus}",
+                        EMAIL_I18N["en"][f"status_{closed_substatus}"])
     return {
         "open": i18n.get("status_open", "Open"),
         "in_progress": i18n.get("status_in_progress", "In Progress"),
@@ -480,6 +492,16 @@ def _absolute(url: Optional[str], portal_url: str) -> Optional[str]:
 STATUS_STEP = {"open": 0, "in_progress": 1, "closed": 2}
 
 
+def _request_rows(i18n, request_id, service_name, address=None):
+    """Which request this is. The address is what tells two potholes apart
+    for a resident who has reported more than one."""
+    rows = [(i18n.get("request_id", "Request ID"), request_id),
+            (i18n.get("category", "Category"), service_name)]
+    if address:
+        rows.append((i18n.get("location", "Location"), address))
+    return rows
+
+
 def _steps(i18n, closed: bool = False):
     """The timeline's three words, translated with everything else: the staff
     portal's Open, In progress, Closed -- and once closed, how it closed."""
@@ -513,7 +535,7 @@ def _confirmation_parts(i18n, township_name, request_id, service_name,
     """
     tracking_url = _tracking_url(portal_url, request_id)
     rows = [
-        (i18n.get("request_id", "Request ID"), f"#{request_id}"),
+        (i18n.get("request_id", "Request ID"), request_id),
         (i18n.get("category", "Category"), service_name),
         (i18n.get("description", "Description"), (description or "")[:200]),
     ]
@@ -534,7 +556,7 @@ def _confirmation_parts(i18n, township_name, request_id, service_name,
 
 def _status_update_parts(i18n, township_name, request_id, service_name, new_status,
                          completion_message, completion_photo_url, portal_url,
-                         step_dates=None):
+                         step_dates=None, address=None, closed_substatus=None):
     """The change leads.
 
     The old shape opened with a "Status Update" heading and a sentence saying
@@ -543,18 +565,19 @@ def _status_update_parts(i18n, township_name, request_id, service_name, new_stat
     24px, so what changed is legible before anything is read.
     """
     tracking_url = _tracking_url(portal_url, request_id)
-    label = _status_label(new_status, i18n)
     status_key = getattr(new_status, "value", new_status)
+    label = _status_label(status_key, i18n, closed_substatus)
+    fixed = status_key != "closed" or closed_substatus not in ("no_action", "third_party")
+    headline = (i18n.get(f"headline_{status_key}", label) if fixed
+                else i18n.get("headline_closed_other", "Your request is closed"))
     blocks = [
-        L.hero(i18n.get(f"headline_{status_key}", label),
+        L.hero(headline,
                eyebrow=i18n.get("update_on_request", "Update on your request"),
                status=f"{label} · #{request_id}",
                step=STATUS_STEP.get(status_key),
-               steps=_steps(i18n, closed=status_key == "closed"), dates=step_dates),
-        L.fields([
-            (i18n.get("request_id", "Request ID"), f"#{request_id}"),
-            (i18n.get("category", "Category"), service_name),
-        ]),
+               steps=(*_steps(i18n)[:2], label) if status_key == "closed" else _steps(i18n),
+               dates=step_dates),
+        L.fields(_request_rows(i18n, request_id, service_name, address)),
     ]
     if completion_message and new_status == "closed":
         blocks.append(L.callout(completion_message, "info",
@@ -572,7 +595,7 @@ def _status_update_parts(i18n, township_name, request_id, service_name, new_stat
 
 
 def _comment_parts(i18n, township_name, request_id, service_name, comment_author,
-                   comment_content, portal_url, status=None, step_dates=None):
+                   comment_content, portal_url, status=None, step_dates=None, address=None):
     """The staff member's words lead; the reference sits under them.
 
     The heading ("New Update on Your Request") repeated the subject line and
@@ -593,10 +616,7 @@ def _comment_parts(i18n, township_name, request_id, service_name, comment_author
         L.callout(comment_content, "info",
                   title=" · ".join(x for x in (i18n.get("reply_from_staff", "Reply from staff"),
                                                comment_author) if x)),
-        L.fields([
-            (i18n.get("request_id", "Request ID"), f"#{request_id}"),
-            (i18n.get("category", "Category"), service_name),
-        ]),
+        L.fields(_request_rows(i18n, request_id, service_name, address)),
         _button(i18n.get("view_conversation", "View the full conversation"), tracking_url),
     ]
     subject = i18n.get("subject_comment", "New update on request #{id} - {township}").format(
@@ -673,13 +693,16 @@ def build_status_update_email(
     portal_url: str,
     language: str = "en",
     step_dates: Optional[Sequence[Optional[str]]] = None,
+    address: Optional[str] = None,
+    closed_substatus: Optional[str] = None,
 ) -> Dict[str, str]:
     """Status change notification to the resident, with the completion photo
     when the request was closed with one."""
     i18n = get_i18n(language)
     subject, blocks, footer = _status_update_parts(
         i18n, township_name, request_id, service_name, new_status,
-        completion_message, completion_photo_url, portal_url, step_dates)
+        completion_message, completion_photo_url, portal_url, step_dates,
+        address, closed_substatus)
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
@@ -702,12 +725,15 @@ async def build_status_update_email_async(
     portal_url: str,
     language: str = "en",
     step_dates: Optional[Sequence[Optional[str]]] = None,
+    address: Optional[str] = None,
+    closed_substatus: Optional[str] = None,
 ) -> Dict[str, str]:
     """As above, translated."""
     i18n = await get_i18n_async(language)
     subject, blocks, footer = _status_update_parts(
         i18n, township_name, request_id, service_name, new_status,
-        completion_message, completion_photo_url, portal_url, step_dates)
+        completion_message, completion_photo_url, portal_url, step_dates,
+        address, closed_substatus)
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
@@ -728,13 +754,14 @@ def build_comment_email(
     portal_url: str,
     language: str = "en",
     step_dates: Optional[Sequence[Optional[str]]] = None,
+    address: Optional[str] = None,
     status: Optional[str] = None,
 ) -> Dict[str, str]:
     """A staff member's public comment, sent to the resident who filed."""
     i18n = get_i18n(language)
     subject, blocks, footer = _comment_parts(
         i18n, township_name, request_id, service_name, comment_author,
-        comment_content, portal_url, status, step_dates)
+        comment_content, portal_url, status, step_dates, address)
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
@@ -755,13 +782,14 @@ async def build_comment_email_async(
     portal_url: str,
     language: str = "en",
     step_dates: Optional[Sequence[Optional[str]]] = None,
+    address: Optional[str] = None,
     status: Optional[str] = None,
 ) -> Dict[str, str]:
     """As above, translated."""
     i18n = await get_i18n_async(language)
     subject, blocks, footer = _comment_parts(
         i18n, township_name, request_id, service_name, comment_author,
-        comment_content, portal_url, status, step_dates)
+        comment_content, portal_url, status, step_dates, address)
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,

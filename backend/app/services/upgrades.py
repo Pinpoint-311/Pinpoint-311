@@ -551,6 +551,7 @@ def compose_email(kind: str, req, *, town: str, L) -> Tuple[str, List[Dict[str, 
             FAILED: "failed"}.get(req.status, req.status.replace("_", " "))
     subject = f"{town}: {what} {word}"
     tone = "success" if req.status == SUCCEEDED else "warning"
-    blocks = [L.callout(req.outcome_summary or word, tone=tone, title=f"{what} {word}"), L.fields(rows),
+    # The headline already says what happened; the box says what the updater saw.
+    blocks = [L.callout(req.outcome_summary or word, tone=tone, title="Updater report"), L.fields(rows),
               L.note("The step-by-step log is in Admin Console → Version Control.")]
     return subject, blocks

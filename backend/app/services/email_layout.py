@@ -532,7 +532,7 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
             border = "" if i == last else f"border-bottom:1px solid {LIGHT['hairline']};"
             inner.append(_row(_td(
                 f'<p class="es-muted" style="{_micro(LIGHT["muted"])}{align}">{esc(label)}</p>'
-                f'<p class="es-text" style="{_text(LIGHT["text"], 15, "500", "1.5")}'
+                f'<p class="es-text" dir="auto" style="{_text(LIGHT["text"], 15, "500", "1.5")}'
                 f'padding-top:4px;{align}{_BREAK}">{esc(value)}</p>',
                 cls="es-hair-b" if border else "",
                 style=f"padding:12px 0;{border}")))
@@ -629,25 +629,47 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
 
     if kind == "table":
         head_cells = "".join(
-            f'<th scope="col" class="es-panel" style="background-color:{LIGHT["panel"]};'
+            f'<th scope="col" class="es-panel es-th" style="background-color:{LIGHT["panel"]};'
             f'color:{LIGHT["text"]};font-family:{FONT};font-size:11px;font-weight:700;'
-            f'text-align:{start};text-transform:uppercase;letter-spacing:.8px;'
-            f'padding:12px 14px;border-bottom:1px solid {LIGHT["border"]};{_BREAK}">{esc(h)}</th>'
+            f'text-align:{start};text-transform:uppercase;letter-spacing:.4px;line-height:1.4;'
+            # A header breaks between words, or hyphenates in the message's
+            # language -- never "ANFRAGENUMM / ER".
+            f'word-break:normal;overflow-wrap:normal;hyphens:auto;-webkit-hyphens:auto;'
+            f'padding:12px 14px;border-bottom:1px solid {LIGHT["border"]};">{esc(h)}</th>'
             for h in block["headers"])
         body_rows = ""
         for r in block["rows"]:
             body_rows += "<tr>" + "".join(
-                f'<td class="es-cell" style="background-color:{LIGHT["surface"]};'
+                f'<td class="es-cell es-td" dir="auto" style="background-color:{LIGHT["surface"]};'
                 f'color:{LIGHT["text"]};font-family:{FONT};font-size:14px;line-height:1.5;'
                 f'text-align:{start};padding:12px 14px;'
                 f'border-bottom:1px solid {LIGHT["hairline"]};{_BREAK}">{esc(c)}</td>'
                 for c in r) + "</tr>"
-        return _row(_td(
-            '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
-            f'width="100%" style="border:1px solid {LIGHT["border"]};'
-            f'border-radius:{R_PANEL}px;">'
-            f'<thead><tr>{head_cells}</tr></thead><tbody>{body_rows}</tbody></table>',
-            style="padding:0 0 20px 0;"))
+        desk = ('<table role="presentation" class="es-desk" cellpadding="0" cellspacing="0" border="0" '
+                f'width="100%" style="border:1px solid {LIGHT["border"]};'
+                f'border-radius:{R_PANEL}px;">'
+                f'<thead><tr>{head_cells}</tr></thead><tbody>{body_rows}</tbody></table>')
+        # On a phone four columns do not fit: a long word ("Abfallentsorgung")
+        # sets a column's minimum width and the whole message scrolls sideways.
+        # Each row becomes a small card there instead -- first cell as its
+        # title, the rest labelled. Hidden everywhere a media query is not
+        # honoured (Outlook on Windows among them), which keeps the table.
+        cards = []
+        for r in block["rows"]:
+            if not r:
+                continue
+            rest = "".join(
+                f'<p class="es-muted" dir="auto" style="{_text(LIGHT["muted"], 13, "400", "1.5")}{_BREAK}">'
+                f'{esc(h)}: <span class="es-text" style="color:{LIGHT["text"]};">{esc(c)}</span></p>'
+                for h, c in zip(block["headers"][1:], r[1:]))
+            cards.append(
+                f'<div class="es-panel" style="background-color:{LIGHT["panel"]};color:{LIGHT["text"]};'
+                f'border:1px solid {LIGHT["border"]};border-radius:{R_PANEL}px;padding:12px 14px;margin:0 0 8px 0;">'
+                f'<p class="es-text" dir="auto" style="{_text(LIGHT["text"], 14, "700", "1.45")}{_BREAK}">{esc(r[0])}</p>'
+                f'{rest}</div>')
+        mob = ('<!--[if !mso]><!--><div class="es-mob" style="display:none;max-height:0;overflow:hidden;'
+               f'mso-hide:all;">{"".join(cards)}</div><!--<![endif]-->')
+        return _row(_td(desk + mob, style="padding:0 0 20px 0;"))
 
     if kind == "stats":
         items = block["items"]
@@ -656,24 +678,27 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
         # Three to a row at most. A fourth tile at 25% is 118px wide, which a
         # translated label ("Vencidas (7+ dias)") cannot survive.
         chunks = [items[i:i + STATS_PER_ROW] for i in range(0, len(items), STATS_PER_ROW)]
-        rows_html = []
+        # One table per row, laid out fixed. Sharing a table let a short last
+        # row (one 100% tile under three) widen the first column of the row
+        # above, and the other two tiles collapsed to a letter per line.
+        tables = []
         for chunk in chunks:
             width = int(100 / len(chunk))
             cells = "".join(
-                f'<td class="es-panel" width="{width}%" valign="top" '
-                f'style="background-color:{LIGHT["panel"]};color:{LIGHT["text"]};'
+                f'<td class="es-panel es-stat" width="{width}%" valign="top" '
+                f'style="width:{width}%;background-color:{LIGHT["panel"]};color:{LIGHT["text"]};'
                 f'border:1px solid {LIGHT["border"]};border-radius:{R_PANEL}px;'
-                f'padding:16px 10px;text-align:center;">'
-                f'<p class="es-text" style="{_text(LIGHT["text"], 26, "700", "1.15", "-.5px")}">'
+                f'padding:16px 8px;text-align:center;">'
+                f'<p class="es-text es-stat-n" style="{_text(LIGHT["text"], 26, "700", "1.15", "-.5px")}">'
                 f'{esc(v)}</p>'
                 f'<p class="es-muted" style="{_text(LIGHT["muted"], 12, "500", "1.4")}'
-                f'padding-top:6px;{_BREAK}">{esc(k)}</p></td>'
+                f'padding-top:6px;word-break:normal;overflow-wrap:break-word;hyphens:auto;'
+                f'-webkit-hyphens:auto;">{esc(k)}</p></td>'
                 for k, v in chunk)
-            rows_html.append(f"<tr>{cells}</tr>")
-        return _row(_td(
-            '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
-            f'width="100%" style="border-spacing:6px;">{"".join(rows_html)}</table>',
-            style="padding:0 0 20px 0;"))
+            tables.append(
+                '<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+                f'width="100%" style="table-layout:fixed;border-spacing:6px;"><tr>{cells}</tr></table>')
+        return _row(_td("".join(tables), style="padding:0 0 14px 0;"))
 
     if kind == "image":
         url = safe_url(block["url"])
@@ -859,8 +884,8 @@ def render_html(
     if logo:
         # Width and height both set: Outlook sizes from the attributes. A town
         # seal is round, and square attributes keep it round everywhere.
-        logo_cell = (f'<td valign="middle" width="62" style="width:62px;padding-{"left" if rtl else "right"}:14px;">'
-                     f'<img src="{esc(logo)}" alt="{town}" width="48" height="48" '
+        logo_cell = (f'<td class="es-logo-cell" valign="middle" width="62" style="width:62px;padding-{"left" if rtl else "right"}:14px;">'
+                     f'<img class="es-logo" src="{esc(logo)}" alt="{town}" width="48" height="48" '
                      f'style="display:block;width:48px;height:48px;border:0;border-radius:24px;"></td>')
     tag_html = (f'<p style="{_text(tag_colour, 13, "500", "1.4")}padding-top:2px;">'
                 f'{esc(tagline)}</p>') if tagline else ""
@@ -886,7 +911,7 @@ def render_html(
     eyebrow = (f'<p class="es-muted" style="{_text(LIGHT["muted"], 13, "600", "1.4")}padding-bottom:6px;{_BREAK}">'
                f'{esc(top["eyebrow"])}</p>') if top.get("eyebrow") else ""
     headline = (f'<tr><td style="padding:0 0 20px 0;">{eyebrow}'
-                f'<h1 class="es-text" style="{_text(LIGHT["text"], 26, "700", "1.25", "-.2px")}{_BREAK}">'
+                f'<h1 class="es-text es-h1" style="{_text(LIGHT["text"], 26, "700", "1.25", "-.2px")}{_BREAK}">'
                 f'{esc(top["title"])}</h1></td></tr>')
     timeline = _timeline_html(top, accent, rtl)
 
@@ -912,8 +937,24 @@ def render_html(
     img {{ -ms-interpolation-mode:bicubic; }}
     @media only screen and (max-width: 620px) {{
       .es-shell {{ width:100% !important; }}
-      .es-pad {{ padding-left:20px !important; padding-right:20px !important; }}
-      .es-head {{ padding-left:20px !important; padding-right:20px !important; }}
+      .es-pad {{ padding-left:18px !important; padding-right:18px !important; padding-top:24px !important; }}
+      .es-head {{ padding:14px 18px !important; }}
+      .es-h1 {{ font-size:22px !important; }}
+      .es-town {{ font-size:19px !important; }}
+      img.es-logo {{ width:40px !important; height:40px !important; }}
+      .es-logo-cell {{ width:52px !important; }}
+      .es-stat {{ padding:12px 4px !important; }}
+      .es-stat-n {{ font-size:22px !important; }}
+      .es-th, .es-td {{ padding:10px 8px !important; font-size:13px !important; }}
+    }}
+    @media only screen and (max-width: 480px) {{
+      table.es-desk {{ display:none !important; }}
+      div.es-mob {{ display:block !important; max-height:none !important; overflow:visible !important; }}
+    }}
+    @media only screen and (max-width: 360px) {{
+      .es-pad {{ padding-left:14px !important; padding-right:14px !important; }}
+      .es-h1 {{ font-size:20px !important; }}
+      .es-th, .es-td {{ padding:9px 6px !important; font-size:12px !important; }}
     }}
 {_dark_css()}
   </style>
@@ -929,7 +970,7 @@ def render_html(
             <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
               {logo_cell}
               <td valign="middle" style="text-align:{start};">
-                <p style="{_text('#ffffff', 22, '700', '1.25', '-.2px')}{_BREAK}">{town}</p>
+                <p class="es-town" style="{_text('#ffffff', 22, '700', '1.25', '-.2px')}{_BREAK}">{town}</p>
                 {tag_html}
               </td>
             </tr></table>
@@ -973,22 +1014,18 @@ def _block_text(block: Dict[str, Any]) -> List[str]:
         out = []
         if block.get("eyebrow"):
             out.append(block["eyebrow"])
-        out += [block["title"], "=" * min(len(block["title"]), 60)]
-        if block.get("status"):
-            out.append(block["status"])
+        out += [block["title"], ""]
         if block.get("step") is not None:
             dates = block.get("dates") or []
             for i, n in enumerate(block["steps"]):
-                when = dates[i] if i <= block["step"] and i < len(dates) and dates[i] else ""
-                mark = "[x]" if i <= block["step"] else "[ ]"
-                out.append(f"{mark} {n}" + (f"  ({when})" if when else ""))
-        return out + [""]
+                reached = i <= block["step"]
+                when = dates[i] if reached and i < len(dates) and dates[i] else ""
+                out.append(f"{'✓' if reached else '○'} {n}" + (f" · {when}" if when else ""))
+            out.append("")
+        return out
 
     if kind == "heading":
-        text = block["text"]
-        if block["level"] == 1:
-            return [text, "=" * min(len(text), 60), ""]
-        return [text, "-" * min(len(text), 60), ""]
+        return ["", block["text"], ""]
 
     if kind in ("paragraph", "note", "lede"):
         return [block["text"], ""]
@@ -1000,13 +1037,15 @@ def _block_text(block: Dict[str, Any]) -> List[str]:
         out = []
         if block.get("title"):
             out.append(f"{block['title']}:")
-        out += [f"  {label}: {value}" for label, value in block["rows"]]
+        out += [f"{label}: {value}" for label, value in block["rows"]]
         out.append("")
         return out
 
     if kind == "button":
         url = safe_url(block["url"])
-        return ([f"{block['label']}: {url}", ""] if url else [block["label"], ""])
+        # The address on a line of its own, where a plain-text reader makes it
+        # a link.
+        return ([f"{block['label']}:", url, ""] if url else [block["label"], ""])
 
     if kind == "link":
         url = safe_url(block["url"])
@@ -1024,21 +1063,19 @@ def _block_text(block: Dict[str, Any]) -> List[str]:
     if kind == "bullets":
         out = []
         for main, sub in block["items"]:
-            out.append(f"  * {main}")
+            out.append(f"• {main}")
             if sub:
-                out.append(f"    {sub}")
+                out.append(f"  {sub}")
         out.append("")
         return out
 
     if kind == "table":
-        out = [" | ".join(block["headers"])]
-        out.append("-" * min(len(out[0]), 60))
-        out += [" | ".join(r) for r in block["rows"]]
+        out = [" · ".join(r) for r in block["rows"]]
         out.append("")
         return out
 
     if kind == "stats":
-        return ["  ".join(f"{k}: {v}" for k, v in block["items"]), ""]
+        return [f"{k}: {v}" for k, v in block["items"]] + [""]
 
     if kind == "image":
         url = safe_url(block["url"])
@@ -1059,14 +1096,14 @@ def render_text(
     # The masthead, in text: the town, then what this is. Assembled from two
     # independently translated strings joined by punctuation rather than by a
     # sentence, so no word order is assumed.
-    header = f"{township_name} — {tagline}" if tagline else str(township_name)
-    lines += [header, "=" * min(len(header), 60), ""]
+    header = f"{township_name} · {tagline}" if tagline else str(township_name)
+    lines += [header, ""]
     for b in blocks:
         if b:
             lines += _block_text(b)
     tail = [line for line in footer_lines if line]
     if tail:
-        lines += ["-" * 40] + list(tail)
+        lines += ["", "—"] + list(tail)
     # Collapse runs of blank lines so the text part reads like prose.
     out: List[str] = []
     for line in lines:

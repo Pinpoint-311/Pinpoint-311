@@ -437,7 +437,8 @@ def compose(
 
     return {
         "subject": message["subject"],
-        "text": "\n".join(lines),
+        # The same letterhead line every other text part opens with.
+        "text": "\n".join([f"{town} · {L.DEFAULT_TAGLINE}", ""] + lines),
         "html": message["html"],
     }
 

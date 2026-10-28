@@ -656,6 +656,8 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
                     portal_url=portal_url,
                     language=preferred_lang,
                     step_dates=await _step_dates(db, request, getattr(settings, "timezone", None), preferred_lang),
+                    address=request.address,
+                    closed_substatus=getattr(request, "closed_substatus", None),
                 )
             
             return {
@@ -739,6 +741,7 @@ def send_comment_notification_task(request_id: int, comment_author: str, comment
                 language=preferred_lang,
                 step_dates=await _step_dates(db, request, getattr(settings, "timezone", None), preferred_lang),
                 status=request.status,
+                address=request.address,
             )
             
             return {"status": "sent", "type": "comment", "language": preferred_lang}
@@ -1719,6 +1722,17 @@ def send_weekly_digest():
                     skipped_count += 1
                     continue
                 
+                # What moved this week, in the same scope as the counts above.
+                week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+                scope = [ServiceRequest.deleted_at.is_(None)]
+                if dept_ids and staff.role != "admin":
+                    scope.append(ServiceRequest.assigned_department_id.in_(dept_ids))
+                new_this_week = int((await db.execute(select(func.count(ServiceRequest.id)).where(
+                    and_(*scope, ServiceRequest.requested_datetime >= week_ago)))).scalar() or 0)
+                closed_this_week = int((await db.execute(select(func.count(ServiceRequest.id)).where(
+                    and_(*scope, ServiceRequest.status == "closed",
+                         ServiceRequest.closed_datetime >= week_ago)))).scalar() or 0)
+
                 # Get top 5 oldest open requests
                 oldest_query = select(ServiceRequest).where(
                     and_(
@@ -1741,7 +1755,8 @@ def send_weekly_digest():
                 rows = []
                 for req in oldest_requests:
                     age_days = (datetime.now(timezone.utc) - req.requested_datetime).days if req.requested_datetime else 0
-                    age_str = f"{age_days}d" if age_days > 0 else "Today"
+                    age_str = ("Today" if age_days <= 0 else
+                               "1 day" if age_days == 1 else f"{age_days} days")
                     rows.append([
                         req.service_request_id,
                         req.service_name,
@@ -1750,19 +1765,24 @@ def send_weekly_digest():
                     ])
 
                 subject = f"Weekly digest: {total} open requests - {township_name} 311"
+                scope_word = ("All departments" if staff.role == "admin" or not dept_ids
+                              else "Your departments")
+                headline = f"{total} open request" + ("" if total == 1 else "s")
                 message = L.build_email(
                     subject=subject,
                     township_name=township_name,
                     logo_url=logo_url,
                     primary_color=primary_color,
                     preheader=(f"{open_count} open, {in_progress} in progress, "
-                               f"{open_over_7_days} open over 7 days"),
+                               f"{new_this_week} new and {closed_this_week} closed this week"),
                     blocks=[
-                        L.hero("Weekly digest", eyebrow="Staff summary"),
+                        L.hero(headline, eyebrow=f"Weekly digest · {scope_word}"),
                         L.stats([
                             ("Open", open_count),
                             ("In progress", in_progress),
                             ("Open 7+ days", open_over_7_days),
+                            ("New this week", new_this_week),
+                            ("Closed this week", closed_this_week),
                         ]),
                         L.heading("Oldest open requests", 2),
                         L.table(["ID", "Category", "Status", "Age"], rows) if rows

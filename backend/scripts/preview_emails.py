@@ -67,8 +67,18 @@ def samples():
                         old_status="open", new_status=status,
                         completion_message=note,
                         completion_photo_url="/media/completions/184.jpg" if note else None,
-                        portal_url=PORTAL,
+                        portal_url=PORTAL, address="120 Bridge Street",
                         step_dates=DATES[:{"open": 1, "in_progress": 2, "closed": 3}[status]])))
+
+    out.append(("resident-status-referred", "Resident: closed, referred to another agency",
+                T.build_status_update_email(
+                    township_name=TOWN, logo_url=LOGO, primary_color=BRAND,
+                    request_id="SR-2026-0190", service_name="Streetlight out",
+                    old_status="open", new_status="closed",
+                    completion_message="This light is on a county road; we've passed it to "
+                                       "the county's road department.",
+                    completion_photo_url=None, portal_url=PORTAL, address="Route 72 at Mill Creek Rd",
+                    closed_substatus="third_party", step_dates=["Oct 28", None, "Oct 29"])))
 
     out.append(("resident-comment", "Resident: staff comment",
                 T.build_comment_email(
@@ -77,7 +87,8 @@ def samples():
                     comment_author="D. Alvarez",
                     comment_content="Crew is scheduled for Thursday morning, weather "
                                     "permitting. We'll update this ticket when it's done.",
-                    portal_url=PORTAL, status="in_progress", step_dates=DATES[:2])))
+                    portal_url=PORTAL, status="in_progress", step_dates=DATES[:2],
+                    address="120 Bridge Street")))
 
     out.append(("resident-confirmation-es", "Resident: confirmation (Spanish)",
                 T.build_confirmation_email(
@@ -153,15 +164,16 @@ def samples():
     out.append(("staff-weekly-digest", "Staff: weekly digest", L.build_email(
         subject=f"Weekly digest: 12 open requests - {TOWN} 311", township_name=TOWN,
         logo_url=LOGO, primary_color=BRAND,
-        preheader="9 open, 3 in progress, 2 open over 7 days",
+        preheader="9 open, 3 in progress, 6 new and 8 closed this week",
         blocks=[
-            L.hero("Weekly digest", eyebrow="Staff summary"),
-            L.stats([("Open", 9), ("In progress", 3), ("Open 7+ days", 2)]),
+            L.hero("12 open requests", eyebrow="Weekly digest · All departments"),
+            L.stats([("Open", 9), ("In progress", 3), ("Open 7+ days", 2),
+                     ("New this week", 6), ("Closed this week", 8)]),
             L.heading("Oldest open requests", 2),
             L.table(["ID", "Category", "Status", "Age"], [
-                ["SR-2026-0102", "Streetlight out", "open", "23d"],
-                ["SR-2026-0119", "Illegal dumping", "in progress", "16d"],
-                ["SR-2026-0140", "Pothole", "open", "9d"],
+                ["SR-2026-0102", "Streetlight out", "Open", "23 days"],
+                ["SR-2026-0119", "Illegal dumping", "In progress", "16 days"],
+                ["SR-2026-0140", "Pothole", "Open", "9 days"],
             ]),
             L.button("View all requests", f"{PORTAL}/staff"),
         ],
