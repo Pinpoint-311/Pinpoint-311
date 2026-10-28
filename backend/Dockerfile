@@ -26,7 +26,11 @@ WORKDIR /app
 # the host updater's job. The binaries would only invite putting the socket
 # back. app/services/self_management.py reads their absence as "the secure
 # setup" and the console says so.
-RUN apt-get update && apt-get install -y \
+# `upgrade` first: the base image is only as current as its last publish, and
+# Debian security fixes land between them. Without it rc14 shipped a libbrotli
+# on CISA's exploited list (CVE-2026-111497) that Debian had already fixed --
+# the frontend and redactor images were already doing this.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y \
     tesseract-ocr \
     libgl1 \
     libglib2.0-0 \
