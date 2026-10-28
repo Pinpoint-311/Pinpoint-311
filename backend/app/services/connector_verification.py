@@ -416,6 +416,10 @@ async def notify(db, *, health=None, alerts=None, dispatch=None) -> Dict[str, An
         return {"sent": False, "reason": "error"}
 
 
+# Health rows whose on/off switch has a different name.
+SWITCH_FOR = {"system:backups": "backups"}
+
+
 async def _switched_off(connectors) -> set:
     """Which of these the town has switched off. Empty on any doubt.
 
@@ -428,8 +432,12 @@ async def _switched_off(connectors) -> set:
         from app.services import capability_switches
 
         for connector in connectors:
-            if connector in capability_switches.SWITCHABLE \
-                    and not await capability_switches.enabled(connector):
+            # Probes report as system:<thing>; the switch for backups is
+            # "backups". Matched on the bare name alone, switching Backups off
+            # never silenced the backup alert.
+            capability = SWITCH_FOR.get(connector, connector)
+            if capability in capability_switches.SWITCHABLE \
+                    and not await capability_switches.enabled(capability):
                 off.add(connector)
     except Exception as exc:
         logger.debug("[Health] could not read capability switches: %s",
@@ -596,6 +604,20 @@ async def _collect_readings(db) -> Dict[str, Dict[str, Any]]:
                         await client.aclose()
                     except Exception:
                         pass
+
+    # A town that switched Backups off has said someone else takes them (its
+    # host, its own tooling). "No backup recorded" is then not a finding, and
+    # recording it hourly kept a red Backups card -- and an alert -- for a
+    # service the town had turned off.
+    backups_wanted = True
+    try:
+        from app.services import capability_switches
+        backups_wanted = await capability_switches.enabled("backups")
+    except Exception:
+        pass  # on doubt, measure: the conservative direction for backups
+    if not backups_wanted:
+        out["system:backups"] = {"ok": True, "detail": "Backups are switched off.", "recorded": False}
+        return out
 
     try:
         from datetime import datetime, timezone

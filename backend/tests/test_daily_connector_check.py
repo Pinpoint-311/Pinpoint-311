@@ -460,3 +460,24 @@ def test_the_hourly_probe_runs_an_overdue_sweep_and_reports_one_that_cannot_run(
     src = inspect.getsource(connector_checks.probe_system)
     assert "sweep_overdue" in src and "verify_all(db)" in src
     assert "record_failure" in src and "SWEEP_HEARTBEAT" in src
+
+
+def test_switching_backups_off_silences_the_backup_probe(monkeypatch):
+    """The probe reports as system:backups and the switch is "backups". Matched
+    on the bare name, a town that switched Backups off kept being emailed that
+    no backup had ever been recorded."""
+    from app.services import capability_switches
+    from app.services.connector_verification import _switched_off
+
+    async def enabled(capability):
+        return capability != "backups"
+    monkeypatch.setattr(capability_switches, "enabled", enabled)
+    off = asyncio.run(_switched_off(["system:backups", "system:disk", "backups", "ai"]))
+    assert off == {"system:backups", "backups"}
+
+
+def test_the_probe_does_not_measure_backups_that_are_switched_off():
+    import inspect
+    from app.services import connector_verification as cv
+    src = inspect.getsource(cv._collect_readings)
+    assert 'enabled("backups")' in src and "Backups are switched off." in src
