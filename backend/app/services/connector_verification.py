@@ -44,6 +44,26 @@ logger = logging.getLogger(__name__)
 Check = Callable[..., Awaitable[Dict[str, Any]]]
 
 
+# The daily sweep records itself here; system_probes.LABELS names it.
+SWEEP_HEARTBEAT = "system:daily_check"
+# A day plus slack for a slow sweep and a restart around 09:00.
+SWEEP_OVERDUE_AFTER_HOURS = 26
+
+
+async def sweep_overdue(db) -> bool:
+    """True when the daily sweep has not completed within SWEEP_OVERDUE_AFTER_HOURS."""
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import text
+    row = (await db.execute(text(
+        "SELECT last_success_at FROM connector_health WHERE connector = :c"), {"c": SWEEP_HEARTBEAT})).first()
+    last = row[0] if row else None
+    if last is None:
+        return True
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - last > timedelta(hours=SWEEP_OVERDUE_AFTER_HOURS)
+
+
 async def verify_all(
     db,
     *,
@@ -147,6 +167,15 @@ async def verify_all(
     # administrator to open the settings page is how the original failure mode
     # survived this whole subsystem: the software knew on Tuesday and the town
     # found out on Monday, from a resident.
+    # The sweep's own heartbeat. The hourly probe reads it (sweep_overdue) and
+    # runs the sweep itself when it is missing, because a daily check that has
+    # quietly stopped looks, from the outside, like every service decaying at
+    # once -- which is what a town's demo once emailed its administrators.
+    try:
+        await health.record_success(db, SWEEP_HEARTBEAT, detail=f"{len(checked)} services checked")
+    except Exception:
+        logger.warning("[Health] could not record the daily check's heartbeat")
+
     alerted = await notify(db, health=health, alerts=alerts)
     return {"checked": checked, "failing": failing, "alerted": alerted}
 

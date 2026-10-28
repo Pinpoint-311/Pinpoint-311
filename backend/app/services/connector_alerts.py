@@ -137,6 +137,9 @@ class Alert:
     summary: str
     last_error: Optional[str] = None
     last_success_at: Optional[datetime] = None
+    # The health status behind the level: "stale" (nothing has succeeded for
+    # days, nothing has failed either) is at risk but is not "failing".
+    status: Optional[str] = None
 
     @property
     def title(self) -> str:
@@ -260,6 +263,7 @@ def plan(
             summary=summary,
             last_error=getattr(h, "last_error", None),
             last_success_at=getattr(h, "last_success_at", None),
+            status=status,
         ))
     # Worst first, so the subject line and the first paragraph are about the
     # thing that matters most.
@@ -276,9 +280,13 @@ def subject(alerts: Sequence[Alert], town: str) -> str:
     if broken:
         head = broken[0].title if len(broken) == 1 else f"{len(broken)} services"
         return f"[{town}] {head} not working"
+    failing = [a for a in at_risk if a.status != "stale"]
+    if failing:
+        head = failing[0].title if len(failing) == 1 else f"{len(failing)} services"
+        return f"[{town}] {head} failing intermittently"
     if at_risk:
         head = at_risk[0].title if len(at_risk) == 1 else f"{len(at_risk)} services"
-        return f"[{town}] {head} failing intermittently"
+        return f"[{town}] {head} not checked recently"
     if recovered:
         head = recovered[0].title if len(recovered) == 1 else f"{len(recovered)} services"
         return f"[{town}] {head} working again"
@@ -335,6 +343,28 @@ def compose(
             lines.append(f"    Last worked: {_when(a.last_success_at, now)}")
             items.append((f"{a.title}{detail}",
                           f"Last worked: {_when(a.last_success_at, now)}"))
+        blocks.append(L.bullets(items))
+        lines.append("")
+
+    # Not checked, as opposed to failing. Eight working services were once
+    # listed under "Failing intermittently" because the daily check that
+    # refreshes them had stopped: the email made working services look broken
+    # and buried the real news, which was that the check was not running.
+    unchecked = [a for a in at_risk if a.status == "stale"]
+    at_risk = [a for a in at_risk if a not in unchecked]
+    if unchecked:
+        why = ("Nothing has failed. These have not had a successful check for several days, "
+               "which usually means the daily service check is not running rather than that "
+               "the services are down.")
+        lines.append("Not checked recently:")
+        lines.append(why)
+        blocks.append(L.heading("Not checked recently", 2))
+        blocks.append(L.paragraph(why, muted=True))
+        items = []
+        for a in unchecked:
+            lines.append(f"  • {a.title}")
+            lines.append(f"    Last checked successfully: {_when(a.last_success_at, now)}")
+            items.append((a.title, f"Last checked successfully: {_when(a.last_success_at, now)}"))
         blocks.append(L.bullets(items))
         lines.append("")
 
@@ -466,11 +496,16 @@ async def dispatch(
                 # Sent one at a time rather than to a joined To: header, so one
                 # town's administrators are not disclosed to each other's mail
                 # providers, and one bad address cannot drop the whole batch.
+                # Signed with the town's name, as resident emails are. Left to
+                # the provider default, a demo's alert arrived from "Maplewood
+                # Township 311" -- a stale SMTP_FROM_NAME from another setup --
+                # about West Windsor, which reads as phishing.
                 delivered = bool(send(
                     to=address,
                     subject=body["subject"],
                     body_html=body["html"],
                     body_text=body["text"],
+                    **({"from_name": f"{town} 311"} if town else {}),
                 )) or delivered
             except Exception as exc:
                 logger.warning("[Health] could not send a connector alert: %s", str(exc)[:200])

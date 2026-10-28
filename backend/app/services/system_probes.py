@@ -409,6 +409,7 @@ LABELS: Dict[str, str] = {
     "system:database": "Database",
     "system:cache": "Cache (Redis)",
     "system:backups": "Backups",
+    "system:daily_check": "Daily service check",
 }
 
 

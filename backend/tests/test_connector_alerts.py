@@ -708,3 +708,34 @@ def test_the_mute_button_appears_exactly_where_an_alert_exists():
         f"the mute button and the alerting rules disagree: "
         f"frontend={sorted(frontend)} backend={sorted(backend)}"
     )
+
+
+def test_not_checked_is_not_reported_as_failing():
+    """A town's demo emailed that eight working services were "failing
+    intermittently" when the only thing wrong was that the daily check had
+    stopped refreshing them. Stale is reported as not checked, with no error."""
+    old = NOW - timedelta(days=7)
+    plan = A.plan([FakeHealth("ai", "stale", last_success_at=old),
+                   FakeHealth("maps", "stale", last_success_at=old)], now=NOW)
+    body = A.compose(plan, town="T", now=NOW)
+    assert body["subject"] == "[T] 2 services not checked recently"
+    assert "Not checked recently" in body["text"]
+    assert "Failing intermittently" not in body["text"]
+    assert "daily service check is not running" in body["text"]
+
+
+def test_a_real_failure_still_leads_when_mixed_with_unchecked():
+    old = NOW - timedelta(days=7)
+    plan = A.plan([FakeHealth("ai", "stale", last_success_at=old),
+                   FakeHealth("email", "failing", last_error="535 auth failed", last_success_at=old)], now=NOW)
+    body = A.compose(plan, town="T", now=NOW)
+    assert body["subject"] == "[T] Email to residents failing intermittently" or "failing intermittently" in body["subject"]
+    assert "Failing intermittently" in body["text"] and "Not checked recently" in body["text"]
+
+
+def test_alerts_are_signed_with_the_towns_name():
+    """Not the provider's default sender name, which on one demo was another
+    town's ("Maplewood Township 311") left over from an earlier setup."""
+    import inspect
+    src = inspect.getsource(A.dispatch)
+    assert '"from_name": f"{town} 311"' in src

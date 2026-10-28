@@ -58,6 +58,30 @@ def probe_system():
         # dispatch a notification, which is what otherwise refreshes it.
         await capability_switches.refresh_snapshot()
 
+        # Watchdog for the daily sweep. If it has not completed for over a day,
+        # run it here, now. If it cannot run, record that as its own failure so
+        # the administrators are told the check itself is broken -- with the
+        # error -- instead of being told, days later, that everything decayed.
+        from app.services import connector_health as health_svc
+        from app.services.connector_verification import (
+            SWEEP_HEARTBEAT, sweep_overdue, verify_all)
+        try:
+            async with SessionLocal() as db:
+                overdue = await sweep_overdue(db)
+            if overdue:
+                logger.warning("[Probe] the daily connector check is overdue; running it now")
+                async with SessionLocal() as db:
+                    await verify_all(db)
+        except Exception as exc:
+            logger.error("[Probe] the overdue daily check could not run: %s",
+                         sanitize_for_log(str(exc)[:300]))
+            try:
+                async with SessionLocal() as db:
+                    await health_svc.record_failure(
+                        db, SWEEP_HEARTBEAT, f"The daily service check could not run: {str(exc)[:200]}")
+            except Exception:
+                pass
+
         async with SessionLocal() as db:
             # Alerting is handed in rather than left to a second scheduled job.
             # A probe that records a full disk and does not send the email is

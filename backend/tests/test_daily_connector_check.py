@@ -43,6 +43,12 @@ class FakeHealth:
         self.providers = []
 
     async def record_success(self, db, connector, provider=None, detail=None):
+        # The sweep's own heartbeat is kept apart, so the tests below can
+        # still say exactly which services were recorded.
+        from app.services.connector_verification import SWEEP_HEARTBEAT
+        if connector == SWEEP_HEARTBEAT:
+            self.heartbeats = getattr(self, "heartbeats", 0) + 1
+            return
         self.successes.append(connector)
         self.providers.append((connector, provider))
         self.details = getattr(self, "details", []) + [(connector, detail)]
@@ -423,3 +429,34 @@ def test_a_disconnected_town_system_does_not_keep_emailing(monkeypatch):
 
     dispatched = sorted(h.connector for h in alerts.calls[0])
     assert dispatched == ["email", "govtech:open311"]
+
+
+def test_the_sweep_leaves_a_heartbeat(sweep):
+    """The hourly probe reads it and runs the sweep itself when it is missing."""
+    from app.services.connector_verification import SWEEP_HEARTBEAT
+    _, health = sweep({"ai": ok()}, {"ai"})
+    assert getattr(health, "heartbeats", 0) == 1
+
+
+@pytest.mark.parametrize("hours_ago,overdue", [(None, True), (1, False), (25, False), (27, True), (24 * 7, True)])
+def test_an_overdue_sweep_is_noticed(hours_ago, overdue):
+    from datetime import datetime, timedelta, timezone
+    from app.services.connector_verification import sweep_overdue
+
+    class Result:
+        def first(self):
+            return None if hours_ago is None else (datetime.now(timezone.utc) - timedelta(hours=hours_ago),)
+
+    class DB:
+        async def execute(self, *a, **k):
+            return Result()
+
+    assert asyncio.run(sweep_overdue(DB())) is overdue
+
+
+def test_the_hourly_probe_runs_an_overdue_sweep_and_reports_one_that_cannot_run():
+    import inspect
+    from app.tasks import connector_checks
+    src = inspect.getsource(connector_checks.probe_system)
+    assert "sweep_overdue" in src and "verify_all(db)" in src
+    assert "record_failure" in src and "SWEEP_HEARTBEAT" in src
