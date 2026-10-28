@@ -396,6 +396,25 @@ STATUS_TONES = {
 }
 
 
+_STAFF_CLOSED = {
+    "resolved": "Resolved",
+    "no_action": "Closed, no action needed",
+    "third_party": "Referred to another agency",
+}
+
+
+def staff_status_label(status, substatus=None) -> str:
+    """A request's status as staff read it in an email or a text: "In progress",
+    never the stored value. Staff emails printed `in_progress` raw, so the one
+    word that changed was the one that looked like a database dump."""
+    value = getattr(status, "value", status) or ""
+    sub = getattr(substatus, "value", substatus) or ""
+    if value == "closed":
+        return _STAFF_CLOSED.get(sub, "Closed")
+    return {"open": "Open", "in_progress": "In progress"}.get(
+        value, str(value).replace("_", " ").capitalize() or "Unknown")
+
+
 def _status_label(new_status: str, i18n: Dict[str, str]) -> str:
     return {
         "open": i18n.get("status_open", "Open"),

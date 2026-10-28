@@ -1042,7 +1042,8 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
                     recipients[a.id] = a
 
             staff_link = f"{portal_url}/staff#request/{request.service_request_id}"
-            status_text = getattr(request.status, 'value', request.status) or ''
+            from app.services.email_templates import staff_status_label
+            status_text = staff_status_label(request.status, getattr(request, 'closed_substatus', None))
             subject = f"{label}: {request.service_request_id} — {request.service_name}"
 
             from app.services.notification_rules import should_notify_staff
@@ -1165,7 +1166,8 @@ def notify_staff_of_assignment(request_id: int, actor: str = None):
             portal_url = await _portal_url(db)
 
             staff_link = f"{portal_url}/staff#request/{request.service_request_id}"
-            status_text = getattr(request.status, 'value', request.status) or ''
+            from app.services.email_templates import staff_status_label
+            status_text = staff_status_label(request.status, getattr(request, 'closed_substatus', None))
             department_name = department.name if department else None
 
             notified = []
@@ -1690,6 +1692,7 @@ def send_weekly_digest():
                 # digest's old three-column "flex" summary was the clearest
                 # example of the whole problem: it stacked into a single
                 # unreadable column in Outlook, because Word has no flexbox.
+                from app.services.email_templates import staff_status_label
                 rows = []
                 for req in oldest_requests:
                     age_days = (datetime.now(timezone.utc) - req.requested_datetime).days if req.requested_datetime else 0
@@ -1697,7 +1700,7 @@ def send_weekly_digest():
                     rows.append([
                         req.service_request_id,
                         req.service_name,
-                        str(getattr(req.status, "value", req.status) or "").replace("_", " "),
+                        staff_status_label(req.status, getattr(req, "closed_substatus", None)),
                         age_str,
                     ])
 
