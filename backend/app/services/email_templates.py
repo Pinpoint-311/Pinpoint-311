@@ -41,7 +41,6 @@ EMAIL_I18N = {
         "request_received": "Request received",
         "track_request": "Track your request",
         "thank_you": "Thank you for helping make {township} a better place.",
-        "subject_received": "Request #{id} received - {township}",
 
         # Status update email
         "current_status": "Current status",
@@ -50,7 +49,6 @@ EMAIL_I18N = {
         "completion_message": "Completion message",
         "completion_photo": "Completion photo",
         "view_details": "View request details",
-        "subject_status": "Request #{id} status: {status} - {township}",
         "status_open": "Open",
         "status_in_progress": "In progress",
         "status_closed": "Resolved",
@@ -74,7 +72,6 @@ EMAIL_I18N = {
         "message_from": "Message from {author}",
         "view_conversation": "View the full conversation",
         "receiving_because": "You are receiving this because you submitted a request to {township}.",
-        "subject_comment": "New update on request #{id} - {township}",
 
         # SMS - confirmation
         "sms_received": "Your request has been received.",
@@ -113,14 +110,12 @@ EMAIL_I18N = {
         "request_received": "Solicitud recibida",
         "track_request": "Siga su solicitud",
         "thank_you": "Gracias por ayudar a hacer de {township} un lugar mejor.",
-        "subject_received": "Solicitud #{id} recibida - {township}",
 
         # Status update email
         "current_status": "Estado actual",
         "resolution_notes": "Notas de resolución",
         "completion_photo": "Foto de finalización",
         "view_details": "Ver los detalles de la solicitud",
-        "subject_status": "Solicitud #{id} estado: {status} - {township}",
         "status_open": "Abierta",
         "status_in_progress": "En progreso",
         "status_closed": "Resuelta",
@@ -129,7 +124,6 @@ EMAIL_I18N = {
         "message_from": "Mensaje de {author}",
         "view_conversation": "Ver la conversación completa",
         "receiving_because": "Recibe esto porque envió una solicitud a {township}.",
-        "subject_comment": "Nueva actualización en la solicitud #{id} - {township}",
 
         # SMS
         "sms_received": "Su solicitud ha sido recibida.",
@@ -152,7 +146,6 @@ EMAIL_I18N = {
         "or_visit": "或访问",
         "thank_you": "感谢您帮助让{township}变得更好。",
         "no_reply": "请勿直接回复此邮件。",
-        "subject_received": "请求 #{id} 已收到 - {township}",
         "subject_update": "请求 #{id} 更新 - {township}",
         "status_updated": "状态已更新",
         "your_request_status": "您的请求状态已更新",
@@ -175,7 +168,6 @@ EMAIL_I18N = {
         "report_submitted": "आपकी रिपोर्ट सफलतापूर्वक जमा की गई है",
         "track_request": "अपना अनुरोध ट्रैक करें",
         "thank_you": "{township} को बेहतर बनाने में मदद के लिए धन्यवाद",
-        "subject_received": "अनुरोध #{id} प्राप्त - {township}",
         
         # Status update email
         "status_update": "स्थिति अपडेट",
@@ -184,7 +176,6 @@ EMAIL_I18N = {
         "resolution_notes": "समाधान नोट्स",
         "completion_photo": "पूर्णता फोटो",
         "view_details": "अनुरोध विवरण देखें",
-        "subject_status": "अनुरोध #{id} स्थिति: {status} - {township}",
         "status_open": "खुला",
         "status_in_progress": "कार्य प्रगति पर है",
         "status_closed": "समाधित",
@@ -194,7 +185,6 @@ EMAIL_I18N = {
         "staff_member": "स्टाफ सदस्य",
         "view_conversation": "पूर्ण वार्तालाप देखें",
         "receiving_because": "आप यह प्राप्त कर रहे हैं क्योंकि आपने {township} को एक अनुरोध प्रस्तुत किया था।",
-        "subject_comment": "अनुरोध #{id} पर नया अपडेट - {township}",
         
         # SMS
         "sms_received": "आपका अनुरोध प्राप्त हुआ",
@@ -217,7 +207,6 @@ EMAIL_I18N = {
         "or_visit": "또는 방문",
         "thank_you": "{township}를 더 나은 곳으로 만드는 데 도움을 주셔서 감사합니다",
         "no_reply": "이 이메일에 직접 회신하지 마십시오.",
-        "subject_received": "요청 #{id} 접수 - {township}",
         "subject_update": "요청 #{id} 업데이트 - {township}",
         "status_updated": "상태 업데이트",
         "your_request_status": "귀하의 요청 상태가 업데이트되었습니다",
@@ -237,7 +226,6 @@ EMAIL_I18N = {
         "or_visit": "أو قم بزيارة",
         "thank_you": "شكرًا لمساعدتك في جعل {township} مكانًا أفضل",
         "no_reply": "يرجى عدم الرد مباشرة على هذا البريد الإلكتروني.",
-        "subject_received": "تم استلام الطلب #{id} - {township}",
         "subject_update": "تحديث على الطلب #{id} - {township}",
         "status_updated": "تم تحديث الحالة",
         "your_request_status": "تم تحديث حالة طلبك",
@@ -257,7 +245,6 @@ EMAIL_I18N = {
         "or_visit": "ou visitez",
         "thank_you": "Merci de contribuer à améliorer {township}",
         "no_reply": "Veuillez ne pas répondre directement à cet email.",
-        "subject_received": "Demande #{id} Reçue - {township}",
         "subject_update": "Mise à jour de la Demande #{id} - {township}",
         "status_updated": "Statut Mis à Jour",
         "your_request_status": "Le statut de votre demande a été mis à jour",
@@ -277,7 +264,6 @@ EMAIL_I18N = {
         "or_visit": "ou visite",
         "thank_you": "Obrigado por ajudar a tornar {township} um lugar melhor",
         "no_reply": "Por favor, não responda diretamente a este email.",
-        "subject_received": "Solicitação #{id} Recebida - {township}",
         "subject_update": "Atualização da Solicitação #{id} - {township}",
         "status_updated": "Status Atualizado",
         "your_request_status": "O status da sua solicitação foi atualizado",
@@ -297,7 +283,6 @@ EMAIL_I18N = {
         "or_visit": "または訪問",
         "thank_you": "{township}をより良い場所にするためにご協力いただきありがとうございます。",
         "no_reply": "このメールに直接返信しないでください。",
-        "subject_received": "リクエスト #{id} 受付 - {township}",
         "subject_update": "リクエスト #{id} 更新 - {township}",
         "status_updated": "ステータス更新",
         "your_request_status": "リクエストのステータスが更新されました",
@@ -317,7 +302,6 @@ EMAIL_I18N = {
         "or_visit": "hoặc truy cập",
         "thank_you": "Cảm ơn bạn đã giúp {township} trở nên tốt đẹp hơn",
         "no_reply": "Vui lòng không trả lời trực tiếp email này.",
-        "subject_received": "Yêu cầu #{id} Đã Nhận - {township}",
         "subject_update": "Cập nhật Yêu cầu #{id} - {township}",
         "status_updated": "Trạng Thái Đã Cập Nhật",
         "your_request_status": "Trạng thái yêu cầu của bạn đã được cập nhật",
@@ -492,6 +476,21 @@ def _absolute(url: Optional[str], portal_url: str) -> Optional[str]:
 STATUS_STEP = {"open": 0, "in_progress": 1, "closed": 2}
 
 
+def _subject(township_name, what, request_id):
+    """"Stafford Township - Your request is resolved - SR-2026-0184".
+
+    Who it is from, then what happened, then which request: an inbox list
+    cuts a subject from the right, so the number is what goes first. Joined
+    by punctuation rather than a sentence, so no word order is assumed.
+    """
+    return " - ".join(x for x in (township_name, what, request_id) if x)
+
+
+def _preview(service_name, address=None):
+    """The inbox preview line: what and where, which the subject leaves out."""
+    return " · ".join(x for x in (service_name, address) if x)
+
+
 def _request_rows(i18n, request_id, service_name, address=None):
     """Which request this is. The address is what tells two potholes apart
     for a resident who has reported more than one."""
@@ -549,8 +548,7 @@ def _confirmation_parts(i18n, township_name, request_id, service_name,
     ]
     footer = [i18n.get("thank_you", "Thank you for helping make {township} a better place.")
               .format(township=township_name)]
-    subject = i18n.get("subject_received", "Request #{id} received - {township}").format(
-        id=request_id, township=township_name)
+    subject = _subject(township_name, i18n.get("request_received", "Request received"), request_id)
     return subject, blocks, footer
 
 
@@ -586,8 +584,7 @@ def _status_update_parts(i18n, township_name, request_id, service_name, new_stat
     if photo:
         blocks.append(L.image(photo, i18n.get("completion_photo", "Completion photo")))
     blocks.append(_button(i18n.get("view_details", "View request details"), tracking_url))
-    subject = i18n.get("subject_status", "Request #{id} status: {status} - {township}").format(
-        id=request_id, status=label, township=township_name)
+    subject = _subject(township_name, headline, request_id)
     footer = [i18n.get("receiving_because",
                        "You are receiving this because you submitted a request to {township}.")
               .format(township=township_name)]
@@ -619,8 +616,8 @@ def _comment_parts(i18n, township_name, request_id, service_name, comment_author
         L.fields(_request_rows(i18n, request_id, service_name, address)),
         _button(i18n.get("view_conversation", "View the full conversation"), tracking_url),
     ]
-    subject = i18n.get("subject_comment", "New update on request #{id} - {township}").format(
-        id=request_id, township=township_name)
+    subject = _subject(township_name, i18n.get("headline_comment", "Staff replied to your request"),
+                       request_id)
     footer = [i18n.get("receiving_because",
                        "You are receiving this because you submitted a request to {township}.")
               .format(township=township_name)]
@@ -647,7 +644,7 @@ def build_confirmation_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
         language=language,
-        preheader=f"{i18n.get('request_id', 'Request ID')} #{request_id}",
+        preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
@@ -674,7 +671,7 @@ async def build_confirmation_email_async(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
         language=language,
-        preheader=f"{i18n.get('request_id', 'Request ID')} #{request_id}",
+        preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
@@ -706,7 +703,7 @@ def build_status_update_email(
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
-        language=language, preheader=subject,
+        language=language, preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
@@ -737,7 +734,7 @@ async def build_status_update_email_async(
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
-        language=language, preheader=subject,
+        language=language, preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
@@ -765,7 +762,7 @@ def build_comment_email(
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
-        language=language, preheader=subject,
+        language=language, preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
@@ -793,7 +790,7 @@ async def build_comment_email_async(
     return L.build_email(
         subject=subject, township_name=township_name, blocks=blocks,
         logo_url=logo_url, primary_color=primary_color, footer_lines=footer,
-        language=language, preheader=subject,
+        language=language, preheader=_preview(service_name, address),
         tagline=i18n.get("service_portal", L.DEFAULT_TAGLINE),
         no_reply_note=i18n.get("no_reply", "Do not reply directly to this email."),
     )
