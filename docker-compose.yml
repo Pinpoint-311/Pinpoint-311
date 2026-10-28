@@ -1,6 +1,12 @@
 services:
   db:
-    image: ghcr.io/baosystems/postgis:15-3.3
+    # DB_IMAGE moves a stack to the maintained image (db/Dockerfile, published
+    # as ghcr.io/pinpoint-311/pinpoint-311-db:15): PostgreSQL 15.19 and current
+    # Debian fixes, where the old default is 15.4 on Debian 11 with exploited
+    # glibc and FreeType bugs. After switching, run
+    # scripts/db-image-refresh.sh -- see docs/OPERATIONS.md. The old image stays
+    # the default only so no existing town changes engines without a decision.
+    image: ${DB_IMAGE:-ghcr.io/baosystems/postgis:15-3.3}
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-township}

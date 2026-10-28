@@ -1,0 +1,66 @@
+name: Database image
+
+# Builds and publishes pinpoint-311-db (db/Dockerfile): PostgreSQL 15 with
+# PostGIS, rebuilt on top of the official postgres image so each build carries
+# the current minor release and Debian security fixes. Monthly, so a town that
+# moves its DB_IMAGE tag gets fixes without anyone remembering to rebuild.
+#
+# Separate from build-publish.yml on purpose. A town's database engine changes
+# only when an operator decides to (scripts/db-image-refresh.sh, docs/OPERATIONS.md),
+# never as a side effect of an application release, and the upstream image's
+# own leftovers must not hold application releases at the Trivy gate.
+
+on:
+  push:
+    branches: [main]
+    paths: ["db/**", ".github/workflows/db-image.yml"]
+  schedule:
+    - cron: '0 5 2 * *'   # 2nd of the month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/pinpoint-311-db
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Lower-case the image name
+        run: echo "IMAGE=${IMAGE,,}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
+        with:
+          context: ./db
+          pull: true
+          no-cache: true
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:15
+            ${{ env.IMAGE }}:15-${{ github.run_number }}
+          provenance: mode=max
+          sbom: true
+      - name: Sign image with cosign (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Scan what was published
+        run: |
+          set +e
+          scripts/vuln-scan.sh --out db-scan "${IMAGE}:15"
+          echo "Scan exit: $? (2 = findings to act on; see the report)" 
+          cat db-scan/report.md >> "$GITHUB_STEP_SUMMARY"

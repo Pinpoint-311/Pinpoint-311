@@ -87,6 +87,29 @@ docker compose exec backend alembic current
 docker compose exec backend alembic heads
 ```
 
+## Database image
+
+The database runs from `DB_IMAGE` (see `docker-compose.yml`). The maintained
+image is `ghcr.io/pinpoint-311/pinpoint-311-db:15`, built monthly from
+`db/Dockerfile` on the official PostgreSQL image with PostGIS from the
+PostgreSQL project's repository. The older default,
+`ghcr.io/baosystems/postgis:15-3.3`, is PostgreSQL 15.4 on Debian 11 and
+carries vulnerabilities on CISA's exploited list; move every town off it.
+
+Moving a town keeps the major version and the data, so it is a restart, not a
+dump and restore:
+
+1. Take a backup (`pg_dump`, or the Backups page) first. The engine is changing.
+2. Set `DB_IMAGE=ghcr.io/pinpoint-311/pinpoint-311-db:15` in the stack's env file.
+3. `docker compose up -d db` (the backend reconnects on its own).
+4. `scripts/db-image-refresh.sh <db-container>`: rebuilds text indexes for the
+   newer glibc, records the collation version, and updates PostGIS.
+
+Expect a few seconds of downtime while the database restarts, and seconds to
+minutes for step 4 depending on the size of the database.
+
+`scripts/vuln-scan.sh --running` shows what every running image carries.
+
 ## Backups and restore
 
 Configure **Automatic backups** on the Setup & Integration page: an
