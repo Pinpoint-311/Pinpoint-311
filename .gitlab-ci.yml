@@ -156,6 +156,27 @@ frontend-checks:
     - npx vitest run
     - npx vite build
 
+# Real layout at the screen sizes residents have (frontend/e2e). See the
+# matching job in .github/workflows/frontend-checks.yml for why.
+screen-shapes:
+  stage: test
+  image: $NODE_IMAGE
+  cache:
+    key:
+      files: [frontend/package-lock.json]
+    paths: [.cache/npm]
+  script:
+    - cd frontend
+    - npm ci --no-audit --no-fund --cache "$CI_PROJECT_DIR/.cache/npm"
+    - npx playwright install --with-deps chromium
+    - CI=true npm run test:screens
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths: [frontend/test-results]
+    reports:
+      junit: frontend/e2e-results.xml
+
 # ------------------------------------------------------------------- scan ----
 
 trivy-fs:

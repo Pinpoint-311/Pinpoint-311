@@ -906,7 +906,11 @@ export default function ResidentPortal() {
     };
 
     return (
-        <div className="min-h-screen flex flex-col">
+        /* overflow-x-clip: the form's cards slide in from the right, and for the
+           third of a second they are still off to the side the page was wider
+           than the phone -- it could be nudged sideways. Clip, not hidden, so the
+           sticky header keeps sticking (clip creates no scroll container). */
+        <div className="min-h-screen flex flex-col overflow-x-clip">
             {/* Header Container - Reorders on mobile (banner first, then nav) */}
             <div className="site-header flex flex-col-reverse md:flex-col sticky top-0 z-40">
                 {/* Navigation - Clean Mobile Header */}
