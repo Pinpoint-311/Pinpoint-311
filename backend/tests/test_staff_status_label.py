@@ -10,8 +10,8 @@ from app.services.email_templates import staff_status_label
     ("open", None, "Open"),
     ("in_progress", None, "In progress"),
     ("closed", "resolved", "Resolved"),
-    ("closed", "no_action", "Closed, no action needed"),
-    ("closed", "third_party", "Referred to another agency"),
+    ("closed", "no_action", "No action needed"),
+    ("closed", "third_party", "Referred"),
     ("closed", None, "Closed"),
 ])
 def test_each_status_reads_as_words(status, sub, expected):

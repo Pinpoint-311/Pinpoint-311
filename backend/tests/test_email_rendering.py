@@ -86,7 +86,7 @@ def test_every_email_is_the_same_document():
         # is why a Spanish confirmation carried an English header; it is a
         # translated string passed in now, so what is asserted is that the
         # masthead has one, not which language it is in.
-        assert "text-transform:uppercase" in html, slug
+        assert 'class="es-head"' in html, slug
         assert "311" in html, slug
 
 
@@ -273,7 +273,7 @@ def test_link_text_says_where_it_goes(slug, html):
 @pytest.mark.parametrize("slug,html", _htmls(), ids=_ids())
 def test_headings_are_real_and_in_order(slug, html):
     levels = [int(m) for m in re.findall(r"<h([123])\b", html)]
-    assert levels and levels[0] == 1, f"{slug}: the town name is the page h1"
+    assert levels and levels[0] == 1, f"{slug}: the headline in the band is the page h1"
     for prev, nxt in zip(levels, levels[1:]):
         assert nxt <= prev + 1, f"{slug}: heading jumped from h{prev} to h{nxt}"
 
@@ -673,7 +673,8 @@ def test_outlook_on_windows_gets_a_font_it_has():
     assert "<o:PixelsPerInch>96</o:PixelsPerInch>" in mso
     assert 'xmlns:o="urn:schemas-microsoft-com:office:office"' in html
     # Colours that survive clients which drop CSS, and the junk folder's conversion.
-    assert 'bgcolor="#3b5998"' in html
+    # The header is the town's colour taken toward night, as a solid bgcolor.
+    assert f'bgcolor="{el.mix("#3b5998", "#0b0d1f", 0.78)}"' in html
 
 
 def test_the_preview_line_reads_cleanly_where_css_is_ignored():
@@ -687,3 +688,40 @@ def test_the_preview_line_reads_cleanly_where_css_is_ignored():
         assert invisible not in html
     assert "SR-2026-0184 - Pothole.</div>" in html
     assert "mso-hide:all" in html
+
+
+def test_request_timeline_dates_and_staff_words():
+    """The timeline uses the staff portal's Open / In progress / Closed and
+    shows the date each step was reached; a step not reached has no date."""
+    from app.services.email_templates import build_status_update_email
+    msg = build_status_update_email("Maple Ridge", None, "#6366f1", "SR-1", "Pothole",
+                                    "open", "in_progress", None, None, "https://311.example",
+                                    step_dates=["Oct 28", "Oct 29", None])
+    html, text = msg["html"], msg["text"]
+    for word in ("Open", "In progress", "Closed", "Oct 28", "Oct 29"):
+        assert word in html, word
+    assert "[x] In progress  (Oct 29)" in text
+    assert "[ ] Closed" in text
+    closed = build_status_update_email("Maple Ridge", None, "#6366f1", "SR-1", "Pothole",
+                                       "in_progress", "closed", "Patched.", None,
+                                       "https://311.example",
+                                       step_dates=["Oct 28", "Oct 29", "Oct 30"])
+    assert "Completion message" in closed["html"] and "Oct 30" in closed["html"]
+
+
+def test_step_dates_use_the_town_clock():
+    from datetime import datetime, timezone
+    from app.services.email_templates import format_step_date
+    late = datetime(2026, 10, 29, 2, 30, tzinfo=timezone.utc)  # 22:30 the day before in New York
+    assert format_step_date(late, "America/New_York") == "Oct 28"
+    assert format_step_date(late, "America/New_York", "es") == "2026-10-28"
+    assert format_step_date(None) is None
+
+
+def test_white_button_text_clears_aa_on_the_default_indigo():
+    from app.services import email_layout as el
+    html = el.render_html(township_name="T", logo_url=None, primary_color="#6366f1", title="t",
+                          blocks=[el.button("Go", "https://311.example/x")])
+    import re
+    solid = re.search(r'<td align="center" bgcolor="(#[0-9a-f]{6})"', html).group(1)
+    assert el.contrast("#ffffff", solid) >= 4.5

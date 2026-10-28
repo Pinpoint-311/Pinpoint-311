@@ -375,6 +375,28 @@ def callout(body: str, tone: str = "info", title: Optional[str] = None) -> Dict[
             "title": title}
 
 
+DEFAULT_STEPS = ("Open", "In progress", "Closed")
+
+
+def hero(title: str, eyebrow: Optional[str] = None, status: Optional[str] = None,
+         step: Optional[int] = None, tone: str = "info",
+         steps: Sequence[str] = DEFAULT_STEPS,
+         dates: Optional[Sequence[Optional[str]]] = None) -> Dict[str, Any]:
+    """The top of every email: what this is, in one headline.
+
+    `eyebrow` is the small line above it ("Update on your request"). `step`
+    (0, 1 or 2) adds the timeline -- Open, In progress, Closed, in the staff
+    portal's words -- with `dates[i]` beside each step reached. `status` is a
+    one-line summary for the plain-text part; the HTML says it in the
+    timeline. Only the first block of an email may be a hero; without one the
+    layout promotes the first heading, or failing that the subject.
+    """
+    return {"type": "hero", "title": str(title), "eyebrow": eyebrow, "status": status,
+            "step": None if step is None else max(0, min(len(steps) - 1, int(step))),
+            "tone": tone if tone in TONES else "info", "steps": [str(x) for x in steps],
+            "dates": [None if d is None else str(d) for d in (dates or [])]}
+
+
 def status_panel(label: str, value: str, tone: str = "info") -> Dict[str, Any]:
     """The one big fact -- 'Current status: Resolved'."""
     return {"type": "status", "label": str(label), "value": str(value),
@@ -532,14 +554,16 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
                 f'<p class="es-text" style="{_text(LIGHT["text"], 15, "700")}{align}">{label}</p>',
                 style="padding:0 0 16px 0;"))
         fg = on_color(brand)
-        dark, light = brand_stops(brand)
-        grad = f"linear-gradient(135deg,{dark} 0%,{brand} 55%,{light} 100%)"
+        # The product's own #6366f1 carries white at 4.47:1, just under AA, so
+        # the button starts a shade deeper -- in the solid Outlook draws too.
+        solid = _deepen(brand, fg) if fg == "#ffffff" else brand
+        grad = f"linear-gradient(135deg,{solid} 0%,{mix(solid, '#0d1030', 0.12) if fg == '#ffffff' else solid} 100%)"
         # The cell has no fixed width, so a label 40% longer than its English
         # wraps inside the button instead of pushing past the column.
         btn = (
             f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
             f'style="max-width:100%;"><tr>'
-            f'<td align="center" style="{_gradient(brand, grad)}'
+            f'<td align="center" bgcolor="{solid}" style="{_gradient(solid, grad)}'
             f'color:{fg};padding:15px 30px;border-radius:{R_BUTTON}px;">'
             f'<a href="{esc(url)}" style="font-family:{FONT};font-size:15px;font-weight:700;'
             f'line-height:1.35;letter-spacing:.2px;color:{fg};text-decoration:none;'
@@ -706,6 +730,89 @@ def _dark_css() -> str:
 DEFAULT_TAGLINE = "311 Service Portal"
 
 
+def _strip_town(subject: str, town: str) -> str:
+    """"[Stafford] Backups not working" -> "Backups not working", and
+    "Stafford: upgrade succeeded" -> "Upgrade succeeded"."""
+    for prefix in (f"[{town}] ", f"{town}: "):
+        if subject.startswith(prefix):
+            rest = subject[len(prefix):]
+            return rest[:1].upper() + rest[1:]
+    return subject
+
+
+def _split_hero(blocks: Sequence[Dict[str, Any]], subject: str, town: str):
+    """The band's content and the rest. A hero first; else the first heading,
+    promoted; else the subject line -- so every email has the same top."""
+    blocks = [b for b in blocks if b]
+    if blocks and blocks[0]["type"] == "hero":
+        return blocks[0], blocks[1:]
+    if blocks and blocks[0]["type"] == "heading":
+        return hero(blocks[0]["text"]), blocks[1:]
+    return hero(_strip_town(subject or town, town)), blocks
+
+
+def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
+    """Open -> In progress -> Closed as a short dated list.
+
+    One accent for every state: the step a request is at is set in bold, steps
+    not reached yet are faded, and the dates say how quickly it moved. The dots
+    are cells, not images, so they survive blocked content (Outlook draws them
+    square). No step, no timeline.
+    """
+    step = h.get("step")
+    if step is None:
+        return ""
+    names, dates = h["steps"], h.get("dates") or []
+    off = "#dfe2f1"
+    end = "left" if rtl else "right"
+    rows = []
+    for i, name in enumerate(names):
+        reached = i <= step
+        dot = accent if reached else off
+        line = accent if i < step else off
+        stem = ""
+        if i < len(names) - 1:
+            stem = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
+                    f'style="margin-{"right" if rtl else "left"}:4px;"><tr>'
+                    f'<td width="2" height="20" bgcolor="{line}" style="width:2px;height:20px;'
+                    f'background-color:{line};color:{line};font-size:0;line-height:0;">&nbsp;</td>'
+                    '</tr></table>')
+        colour = LIGHT["text"] if reached else LIGHT["muted"]
+        weight = "700" if i == step else "500"
+        when = dates[i] if reached and i < len(dates) and dates[i] else ""
+        rows.append(
+            '<tr>'
+            f'<td width="12" valign="top" style="width:12px;padding-top:5px;">'
+            f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+            f'<td width="10" height="10" bgcolor="{dot}" style="width:10px;height:10px;'
+            f'background-color:{dot};color:{dot};border-radius:5px;font-size:0;line-height:0;">&nbsp;</td>'
+            f'</tr></table>{stem}</td>'
+            f'<td valign="top" style="padding-{"right" if rtl else "left"}:12px;">'
+            f'<p class="{"es-text" if reached else "es-muted"}" style="{_text(colour, 14, weight, "1.45")}{_BREAK}">'
+            f'{esc(name)}</p></td>'
+            f'<td valign="top" align="{end}" style="white-space:nowrap;">'
+            f'<p class="es-muted" style="{_text(LIGHT["muted"], 13, "500", "1.5")}text-align:{end};">'
+            f'{esc(when)}</p></td>'
+            '</tr>')
+    return ('<tr><td style="padding:0 0 22px 0;">'
+            '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>'
+            f'<td class="es-panel" bgcolor="{LIGHT["panel"]}" style="background-color:{LIGHT["panel"]};'
+            f'color:{LIGHT["text"]};border:1px solid {LIGHT["border"]};border-radius:{R_PANEL}px;'
+            'padding:16px 20px;">'
+            '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">'
+            f'{"".join(rows)}</table></td></tr></table></td></tr>')
+
+
+def _deepen(colour: str, fg: str, target: float = 4.6) -> str:
+    """The colour, darkened just enough for `fg` on it to clear `target`."""
+    out = colour
+    for _ in range(12):
+        if contrast(fg, out) >= target:
+            break
+        out = mix(out, "#0b0d1f", 0.12)
+    return out
+
+
 def render_html(
     *,
     township_name: str,
@@ -718,27 +825,45 @@ def render_html(
     preheader: str = "",
     tagline: str = DEFAULT_TAGLINE,
 ) -> str:
+    """One card for every email: a compact header in the town's colour taken
+    to night (seal and name side by side), the headline, for a request a dated
+    Open -> In progress -> Closed timeline, then the content and one button.
+
+    Built only from tables and solid colours, and the seal travels inside the
+    message (email_inline), so a client that blocks external content shows
+    the same email. The header's gradient lies over a solid that stands on
+    its own.
+    """
     brand = safe_color(primary_color)
-    brand_fg = on_color(brand)
-    grad_dark, grad_light = brand_stops(brand)
     logo = site_asset_url(logo_url)
     lang = (language or "en").split("-")[0].lower()
     rtl = lang in RTL_LANGUAGES
     dir_attr = ' dir="rtl"' if rtl else ""
     town = esc(township_name or "311")
+    start = "right" if rtl else "left"
 
-    body = "".join(_block_html(b, brand, rtl) for b in blocks if b)
+    top, rest = _split_hero(blocks, title, township_name or "311")
+    body = "".join(_block_html(b, brand, rtl) for b in rest if b)
 
-    logo_html = ""
+    # The header is the town's colour most of the way to night -- for the
+    # default indigo, the resident portal's own #1e1b4b -> #312e81 -> #1e1b4b.
+    # A maroon town gets a maroon-dark header, and white reads on all of them.
+    head_deep = mix(brand, "#0b0d1f", 0.78)
+    head_mid = mix(brand, "#0b0d1f", 0.55)
+    head_bg = _gradient(head_deep, f"linear-gradient(135deg,{head_deep} 0%,{head_mid} 50%,{head_deep} 100%)")
+    tag_colour = mix(brand, "#ffffff", 0.72)
+    # The timeline's dots: the brand, unless it is too pale to see on the panel.
+    accent = _deepen(brand, LIGHT["panel"], 3.0)
+
+    logo_cell = ""
     if logo:
-        # No text is baked into this image -- the town name is set in real type
-        # below it, so a logo that fails to load costs branding, not meaning.
-        # 64px tall: a town seal is detailed and was unreadable at 40. Height
-        # only, no width attribute: Outlook sizes from the attributes and
-        # ignores CSS, so a fixed width stretched a round seal into a wide box.
-        logo_html = (f'<img src="{esc(logo)}" alt="{town}" height="64" '
-                     f'style="display:block;margin:0 auto 14px auto;width:auto;height:64px;'
-                     f'max-width:220px;border:0;">')
+        # Width and height both set: Outlook sizes from the attributes. A town
+        # seal is round, and square attributes keep it round everywhere.
+        logo_cell = (f'<td valign="middle" width="62" style="width:62px;padding-{"left" if rtl else "right"}:14px;">'
+                     f'<img src="{esc(logo)}" alt="{town}" width="48" height="48" '
+                     f'style="display:block;width:48px;height:48px;border:0;border-radius:24px;"></td>')
+    tag_html = (f'<p style="{_text(tag_colour, 13, "500", "1.4")}padding-top:2px;">'
+                f'{esc(tagline)}</p>') if tagline else ""
 
     footer_html = "".join(
         f'<p class="es-muted" style="{_text(LIGHT["muted"], 12, "400", "1.6")}'
@@ -748,9 +873,8 @@ def render_html(
     # The inbox preview line. Hidden by CSS, so it ends with a full stop and
     # reads as a sentence where CSS is ignored: Outlook's Junk folder converts
     # the message to plain text and shows it as the first line. It used to be
-    # padded with ninety invisible spacing characters to keep body text out of
-    # the preview, and in that Junk view they printed as a line of boxes above
-    # the town's name -- the first thing a town's staff saw.
+    # padded with ninety invisible spacing characters, which printed there as a
+    # line of boxes above the town's name.
     pre = ""
     if preheader:
         line = preheader.strip()
@@ -759,18 +883,12 @@ def render_html(
         pre = (f'<div style="display:none;font-size:1px;line-height:1px;max-height:0;'
                f'max-width:0;opacity:0;overflow:hidden;mso-hide:all;">{esc(line)}</div>')
 
-    # The masthead's gradient sits on top of a solid `brand`; the hairline
-    # beneath it is the console's `setup-panel::before` accent, and it too has a
-    # solid underneath. Word takes both solids and the header still looks made
-    # on purpose.
-    masthead_bg = _gradient(
-        brand, f"linear-gradient(135deg,{grad_dark} 0%,{brand} 52%,{grad_light} 100%)")
-    hair_solid = mix(brand, "#ffffff", 0.42)
-    hair_bg = _gradient(
-        hair_solid,
-        f"linear-gradient(90deg,{brand} 0%,{mix(brand, '#ffffff', 0.62)} 50%,{brand} 100%)")
-    tag_html = (f'<p style="{_text(brand_fg, 11, "700", "1.5", "1.1px")}padding-top:8px;'
-                f'text-transform:uppercase;{_BREAK}">{esc(tagline)}</p>') if tagline else ""
+    eyebrow = (f'<p class="es-muted" style="{_text(LIGHT["muted"], 13, "600", "1.4")}padding-bottom:6px;{_BREAK}">'
+               f'{esc(top["eyebrow"])}</p>') if top.get("eyebrow") else ""
+    headline = (f'<tr><td style="padding:0 0 20px 0;">{eyebrow}'
+                f'<h1 class="es-text" style="{_text(LIGHT["text"], 26, "700", "1.25", "-.2px")}{_BREAK}">'
+                f'{esc(top["title"])}</h1></td></tr>')
+    timeline = _timeline_html(top, accent, rtl)
 
     return f"""<!DOCTYPE html>
 <html lang="{esc(lang)}"{dir_attr} xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -804,21 +922,24 @@ def render_html(
 {pre}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="es-page" bgcolor="{LIGHT['page']}" style="background-color:{LIGHT['page']};color:{LIGHT['text']};">
   <tr>
-    <td align="center" style="padding:32px 12px;">
+    <td align="center" style="padding:28px 12px;">
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="{MAX_WIDTH}"{dir_attr} class="es-shell" style="width:{MAX_WIDTH}px;max-width:{MAX_WIDTH}px;">
         <tr>
-          <td align="center" class="es-head" bgcolor="{brand}" style="{masthead_bg}color:{brand_fg};padding:34px 28px 30px 28px;border-radius:{R_CARD}px {R_CARD}px 0 0;">
-            {logo_html}
-            <h1 style="{_text(brand_fg, 26, '700', '1.25', '-.3px')}{_BREAK}">{town}</h1>
-            {tag_html}
+          <td class="es-head" bgcolor="{head_deep}" style="{head_bg}color:#ffffff;padding:18px 28px;border-radius:{R_CARD}px {R_CARD}px 0 0;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+              {logo_cell}
+              <td valign="middle" style="text-align:{start};">
+                <p style="{_text('#ffffff', 22, '700', '1.25', '-.2px')}{_BREAK}">{town}</p>
+                {tag_html}
+              </td>
+            </tr></table>
           </td>
         </tr>
         <tr>
-          <td style="{hair_bg}color:{hair_solid};height:4px;line-height:4px;font-size:0;">&nbsp;</td>
-        </tr>
-        <tr>
-          <td class="es-card es-pad" bgcolor="{LIGHT['surface']}" style="background-color:{LIGHT['surface']};color:{LIGHT['text']};border:1px solid {LIGHT['border']};border-top:0;border-radius:0 0 {R_CARD}px {R_CARD}px;padding:32px 28px 14px 28px;">
+          <td class="es-card es-pad" bgcolor="{LIGHT['surface']}" style="background-color:{LIGHT['surface']};color:{LIGHT['text']};border:1px solid {LIGHT['border']};border-top:0;border-radius:0 0 {R_CARD}px {R_CARD}px;padding:30px 28px 14px 28px;">
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+              {headline}
+              {timeline}
               {body}
             </table>
           </td>
@@ -847,6 +968,21 @@ def render_html(
 
 def _block_text(block: Dict[str, Any]) -> List[str]:
     kind = block["type"]
+
+    if kind == "hero":
+        out = []
+        if block.get("eyebrow"):
+            out.append(block["eyebrow"])
+        out += [block["title"], "=" * min(len(block["title"]), 60)]
+        if block.get("status"):
+            out.append(block["status"])
+        if block.get("step") is not None:
+            dates = block.get("dates") or []
+            for i, n in enumerate(block["steps"]):
+                when = dates[i] if i <= block["step"] and i < len(dates) and dates[i] else ""
+                mark = "[x]" if i <= block["step"] else "[ ]"
+                out.append(f"{mark} {n}" + (f"  ({when})" if when else ""))
+        return out + [""]
 
     if kind == "heading":
         text = block["text"]

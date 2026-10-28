@@ -330,6 +330,11 @@ async def _report(db, township: str, *, changes, status) -> None:
         await configure_notifications(db)
         from app.services import email_layout as L
 
+        # The town's seal and colour, as on every other email it sends.
+        from app.models import SystemSettings
+        town_settings = (await db.execute(
+            _select(SystemSettings).order_by(SystemSettings.id).limit(1))).scalar_one_or_none()
+
         tone_for = {"error": "critical", "warning": "warning", "info": "info"}
         for alert in alerts:
             # The alert body is prose written in paragraphs. Through the shared
@@ -340,9 +345,11 @@ async def _report(db, township: str, *, changes, status) -> None:
             message = L.build_email(
                 subject=alert.subject,
                 township_name=township,
+                logo_url=getattr(town_settings, "logo_url", None),
+                primary_color=getattr(town_settings, "primary_color", None) or L.DEFAULT_BRAND,
                 preheader=paragraphs[0][:120] if paragraphs else "",
                 blocks=(
-                    [L.heading(alert.subject, 2),
+                    [L.hero(alert.subject, eyebrow="Road data check"),
                      L.callout(paragraphs[0] if paragraphs else alert.subject, tone,
                                title=f"{alert.severity.upper()} - Road data")]
                     + [L.paragraph(p) for p in paragraphs[1:]]

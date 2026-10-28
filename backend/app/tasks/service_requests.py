@@ -193,6 +193,31 @@ async def configure_notifications(db):
 
 
 
+async def _step_dates(db, request, timezone_name=None, language: str = "en"):
+    """When the request reached Open, In progress and Closed, for the email
+    timeline. Open is when it was filed and Closed when it was closed; In
+    progress is the latest move there in the audit trail, so a request sent
+    back and picked up again shows when it was picked up. A step without a
+    date is shown without one -- never a guessed date."""
+    from app.models import RequestAuditLog
+    from app.services.email_templates import format_step_date
+    in_progress = None
+    try:
+        row = await db.execute(
+            select(RequestAuditLog.created_at)
+            .where(RequestAuditLog.service_request_id == request.id,
+                   RequestAuditLog.action == "status_change",
+                   RequestAuditLog.new_value == "in_progress")
+            .order_by(RequestAuditLog.created_at.desc()).limit(1))
+        in_progress = row.scalar_one_or_none()
+    except Exception:  # pragma: no cover - the timeline is a nicety
+        in_progress = None
+    status = getattr(request.status, "value", request.status)
+    closed = request.closed_datetime if status == "closed" else None
+    return [format_step_date(m, timezone_name, language)
+            for m in (request.requested_datetime, in_progress, closed)]
+
+
 async def _portal_url(db) -> str:
     """The address residents use, for links in emails; "" if nothing has set one.
 
@@ -591,7 +616,8 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
                         logo_url=logo_url,
                         primary_color=primary_color,
                         portal_url=portal_url,
-                        language=preferred_lang
+                        language=preferred_lang,
+                        step_dates=await _step_dates(db, request, getattr(settings, "timezone", None), preferred_lang),
                     )
                 
                 # Also send SMS if enabled and phone provided
@@ -628,7 +654,8 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
                     logo_url=logo_url,
                     primary_color=primary_color,
                     portal_url=portal_url,
-                    language=preferred_lang
+                    language=preferred_lang,
+                    step_dates=await _step_dates(db, request, getattr(settings, "timezone", None), preferred_lang),
                 )
             
             return {
@@ -709,7 +736,9 @@ def send_comment_notification_task(request_id: int, comment_author: str, comment
                 logo_url=logo_url,
                 primary_color=primary_color,
                 portal_url=portal_url,
-                language=preferred_lang
+                language=preferred_lang,
+                step_dates=await _step_dates(db, request, getattr(settings, "timezone", None), preferred_lang),
+                status=request.status,
             )
             
             return {"status": "sent", "type": "comment", "language": preferred_lang}
@@ -840,7 +869,10 @@ def send_department_notification(request_id: int, department_email: str = None):
                         # and a line that restates the heading is a line the
                         # reader has to skip before reaching the address.
                         blocks=[
-                            L.heading("New request assigned", 2),
+                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
+                                   eyebrow="New request assigned to you",
+                                   status=f"New · {request.service_request_id}", step=0,
+                                   dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                             L.fields([
                                 ("Request ID", request.service_request_id),
                                 ("Category", request.service_name),
@@ -887,7 +919,10 @@ New request: {request.service_name}
                     primary_color=primary_color,
                     preheader=f"{request.service_request_id} - {request.service_name}",
                     blocks=[
-                        L.heading("New service request received", 2),
+                        L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
+                               eyebrow="New service request",
+                               status=f"New · {request.service_request_id}", step=0,
+                                   dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                         L.fields([
                             ("Request ID", request.service_request_id),
                             ("Category", request.service_name),
@@ -1070,7 +1105,12 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
                         # it -- a fragment assembled in English word order that
                         # said no more than the heading already had.
                         blocks=[
-                            L.heading(label, 2),
+                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
+                                   eyebrow=label,
+                                   status=f"{status_text} · {request.service_request_id}",
+                                   step={"open": 0, "in_progress": 1, "closed": 2}.get(
+                                       getattr(request.status, "value", request.status)),
+                                   dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                             L.fields([
                                 ("Request", f"{request.service_request_id} - {request.service_name}"),
                                 ("Status", status_text),
@@ -1199,7 +1239,12 @@ def notify_staff_of_assignment(request_id: int, actor: str = None):
                         primary_color=primary_color,
                         preheader=f"{label} - {request.service_request_id}",
                         blocks=[
-                            L.heading(label, 2),
+                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
+                                   eyebrow=label,
+                                   status=f"{status_text} · {request.service_request_id}",
+                                   step={"open": 0, "in_progress": 1, "closed": 2}.get(
+                                       getattr(request.status, "value", request.status)),
+                                   dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                             L.fields(fields),
                             L.button("View request in the staff dashboard", staff_link),
                         ],
@@ -1713,13 +1758,13 @@ def send_weekly_digest():
                     preheader=(f"{open_count} open, {in_progress} in progress, "
                                f"{open_over_7_days} open over 7 days"),
                     blocks=[
-                        L.heading("Weekly digest", 2),
+                        L.hero("Weekly digest", eyebrow="Staff summary"),
                         L.stats([
                             ("Open", open_count),
                             ("In progress", in_progress),
                             ("Open 7+ days", open_over_7_days),
                         ]),
-                        L.heading("Oldest open requests", 3),
+                        L.heading("Oldest open requests", 2),
                         L.table(["ID", "Category", "Status", "Age"], rows) if rows
                         else L.paragraph("Nothing has been waiting -- the queue is clear."),
                         L.button("View all requests", f"{portal_url}/staff"),
@@ -1951,7 +1996,7 @@ def proactive_health_scan():
             # cell -- because an administrator reading this on a phone in dark
             # mode, or with a screen reader, has to get the same answer.
             blocks = [
-                L.heading(f"{worst}: system needs attention", 2),
+                L.hero(f"{worst}: system needs attention", eyebrow="System health"),
                 L.paragraph("Each check below has crossed its alert threshold "
                             "and states what was observed and what to do."),
             ]

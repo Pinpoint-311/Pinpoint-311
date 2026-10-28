@@ -26,4 +26,5 @@ def test_the_email_carries_the_logo(monkeypatch):
     html = L.build_email(subject="s", township_name="Town", logo_url="/api/uploads/seal.png",
                          primary_color="#336699", blocks=[L.heading("Hi", 2)])["html"]
     assert 'src="https://town.example.org/api/uploads/seal.png"' in html
-    assert 'height="64"' in html and 'width="132"' not in html
+    # Square attributes: a seal is round, and Outlook sizes from attributes.
+    assert 'width="48" height="48"' in html

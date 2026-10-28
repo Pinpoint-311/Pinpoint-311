@@ -35,10 +35,13 @@ from app.services import email_layout as L  # noqa: E402
 from app.services import email_templates as T  # noqa: E402
 from app.services.town_time import format_town  # noqa: E402
 
-TOWN = "Maple Ridge Township"
-BRAND = "#3f5b9c"
-LOGO = None  # set to an https URL to preview the logo slot
-PORTAL = "https://311.mapleridge.gov"
+# PREVIEW_TOWN / PREVIEW_BRAND / PREVIEW_LOGO / PREVIEW_PORTAL preview a
+# particular town's look without editing this file.
+TOWN = os.environ.get("PREVIEW_TOWN", "Maple Ridge Township")
+BRAND = os.environ.get("PREVIEW_BRAND", "#3f5b9c")
+LOGO = os.environ.get("PREVIEW_LOGO") or None  # an https URL previews the seal slot
+PORTAL = os.environ.get("PREVIEW_PORTAL", "https://311.mapleridge.gov")
+DATES = ["Oct 28", "Oct 29", "Oct 30"]
 STAFF_LINK = f"{PORTAL}/staff#request/SR-2026-0184"
 
 
@@ -52,7 +55,8 @@ def samples():
                     request_id="SR-2026-0184", service_name="Pothole",
                     description="Deep pothole in the eastbound lane just past the "
                                 "bridge; it's been growing for a week & has burst a tire.",
-                    address="120 Bridge Street", portal_url=PORTAL)))
+                    address="120 Bridge Street", portal_url=PORTAL,
+                    step_dates=DATES[:1])))
 
     for status, note in (("open", None), ("in_progress", None),
                          ("closed", "Patched with hot mix and compacted.")):
@@ -63,7 +67,8 @@ def samples():
                         old_status="open", new_status=status,
                         completion_message=note,
                         completion_photo_url="/media/completions/184.jpg" if note else None,
-                        portal_url=PORTAL)))
+                        portal_url=PORTAL,
+                        step_dates=DATES[:{"open": 1, "in_progress": 2, "closed": 3}[status]])))
 
     out.append(("resident-comment", "Resident: staff comment",
                 T.build_comment_email(
@@ -72,7 +77,7 @@ def samples():
                     comment_author="D. Alvarez",
                     comment_content="Crew is scheduled for Thursday morning, weather "
                                     "permitting. We'll update this ticket when it's done.",
-                    portal_url=PORTAL)))
+                    portal_url=PORTAL, status="in_progress", step_dates=DATES[:2])))
 
     out.append(("resident-confirmation-es", "Resident: confirmation (Spanish)",
                 T.build_confirmation_email(
@@ -81,11 +86,15 @@ def samples():
                     description="Bache grande en la calle.", address="120 Bridge Street",
                     portal_url=PORTAL, language="es")))
 
+    # These mirror tasks/service_requests.py, which builds them inside Celery
+    # tasks with a database; keep the two in step.
+    where = "Pothole at 120 Bridge Street"
     out.append(("staff-new-request", "Staff: new request assigned", L.build_email(
         subject="New request: Pothole", township_name=TOWN, logo_url=LOGO,
         primary_color=BRAND, preheader="SR-2026-0184 - Pothole",
         blocks=[
-            L.heading("New request assigned", 2),
+            L.hero(where, eyebrow="New request assigned to you",
+                   status="New · SR-2026-0184", step=0, dates=DATES[:1]),
             L.fields([("Request ID", "SR-2026-0184"), ("Category", "Pothole"),
                       ("Address", "120 Bridge Street"),
                       ("Description", "Deep pothole in the eastbound lane.")]),
@@ -98,7 +107,8 @@ def samples():
                     subject="New service request: #SR-2026-0184 - Pothole",
                     township_name=TOWN, logo_url=LOGO, primary_color=BRAND,
                     blocks=[
-                        L.heading("New service request received", 2),
+                        L.hero(where, eyebrow="New service request",
+                               status="New · SR-2026-0184", step=0, dates=DATES[:1]),
                         L.fields([("Request ID", "SR-2026-0184"), ("Category", "Pothole"),
                                   ("Description", "Deep pothole in the eastbound lane."),
                                   ("Address", "120 Bridge Street"),
@@ -113,21 +123,41 @@ def samples():
         subject="Status changed: SR-2026-0184 — Pothole", township_name=TOWN,
         logo_url=LOGO, primary_color=BRAND,
         blocks=[
-            L.heading("Status changed", 2),
-            L.fields([("Request", "SR-2026-0184 - Pothole"), ("Status", "in_progress"),
-                      ("Address", "120 Bridge Street")]),
+            L.hero(where, eyebrow="Status changed", status="In progress · SR-2026-0184",
+                   step=1, dates=DATES[:2]),
+            L.fields([("Request", "SR-2026-0184 - Pothole"),
+                      ("Status", T.staff_status_label("in_progress")),
+                      ("Changed by", "D. Alvarez")]),
             L.button("View request in the staff dashboard", STAFF_LINK),
         ],
         footer_lines=[f"You're receiving this because you're staff at {TOWN}."])))
+
+    out.append(("staff-assignment", "Staff: request assigned to you", L.build_email(
+        subject="Assigned to you: SR-2026-0184 — Pothole", township_name=TOWN,
+        logo_url=LOGO, primary_color=BRAND,
+        blocks=[
+            L.hero(where, eyebrow="Assigned to you", status="Open · SR-2026-0184",
+                   step=0, dates=DATES[:1]),
+            L.fields([("Request", "SR-2026-0184 - Pothole"), ("Status", "Open"),
+                      ("Department", "Public Works"), ("Assigned by", "J. Moreno")]),
+            L.button("View request in the staff dashboard", STAFF_LINK),
+        ],
+        footer_lines=[f"You're receiving this because you're staff at {TOWN}."])))
+
+    out.append(("staff-invite", "Staff: account invite", T.build_staff_invite_email(
+        township_name=TOWN, logo_url=LOGO, primary_color=BRAND,
+        invitee_email="dalvarez@example.gov", invitee_name="Dana Alvarez", role="staff",
+        department_names=["Public Works"], invited_by="J. Moreno",
+        provider_name="Microsoft", origin=PORTAL)))
 
     out.append(("staff-weekly-digest", "Staff: weekly digest", L.build_email(
         subject=f"Weekly digest: 12 open requests - {TOWN} 311", township_name=TOWN,
         logo_url=LOGO, primary_color=BRAND,
         preheader="9 open, 3 in progress, 2 open over 7 days",
         blocks=[
-            L.heading("Weekly digest", 2),
+            L.hero("Weekly digest", eyebrow="Staff summary"),
             L.stats([("Open", 9), ("In progress", 3), ("Open 7+ days", 2)]),
-            L.heading("Oldest open requests", 3),
+            L.heading("Oldest open requests", 2),
             L.table(["ID", "Category", "Status", "Age"], [
                 ["SR-2026-0102", "Streetlight out", "open", "23d"],
                 ["SR-2026-0119", "Illegal dumping", "in progress", "16d"],
@@ -142,7 +172,7 @@ def samples():
         subject=f"[Critical] {TOWN} - 2 system check(s) need attention",
         township_name=TOWN, logo_url=LOGO, primary_color=BRAND,
         blocks=[
-            L.heading("Critical: system needs attention", 2),
+            L.hero("Critical: system needs attention", eyebrow="System health"),
             L.paragraph("Each check below has crossed its alert threshold. "
                         "The condition observed and the action for it are "
                         "stated on each one."),
@@ -156,19 +186,42 @@ def samples():
         ],
         footer_lines=["Proactive health alert. Sent to administrators only."])))
 
-    out.append(("admin-road-alert", "Admin: road data alert", L.build_email(
-        subject=f"A road-routing rule in {TOWN} no longer matches any road",
-        township_name=TOWN,
-        blocks=[
-            L.heading(f"A road-routing rule in {TOWN} no longer matches any road", 2),
-            L.callout("Elm Street no longer appears in the road data, so the rule "
-                      "that routed it to the county has stopped blocking.",
-                      "critical", title="ERROR - Road data"),
-            L.paragraph("Reports on Elm Street are now handled by the town, and the "
-                        "routing screens show no error. The usual cause is a spelling "
-                        "change by the data publisher."),
-        ],
-        footer_lines=["Road data check. Sent to administrators only."])))
+    # Road data alerts, through their real builder. Each alert is one email.
+    from app.services.road_alerts import RoadChanges, build_alerts
+    road_alerts = build_alerts(
+        changes=RoadChanges(added=["Heron Way", "Osprey Court"], removed=[],
+                            previous_count=812, current_count=814),
+        consecutive_failures=0, last_error=None,
+        newly_broken_rules=["Elm Street"], township=TOWN)
+    road_alerts += build_alerts(changes=None, consecutive_failures=4,
+                                last_error="503 Service Unavailable from the county road service",
+                                newly_broken_rules=[], township=TOWN)
+    tone_for = {"error": "critical", "warning": "warning", "info": "info"}
+    for i, alert in enumerate(road_alerts):
+        paragraphs = [p.strip() for p in alert.body.split("\n\n") if p.strip()]
+        out.append((f"admin-road-alert-{i + 1}", f"Admin: road data ({alert.severity})", L.build_email(
+            subject=alert.subject, township_name=TOWN, logo_url=LOGO, primary_color=BRAND,
+            preheader=paragraphs[0][:120] if paragraphs else "",
+            blocks=([L.hero(alert.subject, eyebrow="Road data check"),
+                     L.callout(paragraphs[0] if paragraphs else alert.subject,
+                               tone_for.get(alert.severity, "info"),
+                               title=f"{alert.severity.upper()} - Road data")]
+                    + [L.paragraph(p) for p in paragraphs[1:]]),
+            footer_lines=["Road data check. Sent to administrators only."])))
+
+    # Upgrades, through their real composer.
+    try:
+        from types import SimpleNamespace
+        from app.services import upgrades as U
+        req = SimpleNamespace(id=7, action="upgrade", target_tag="v1.9.0",
+                              requested_by="J. Moreno", reason="Monthly update",
+                              scheduled_for=None, allow_destructive=False,
+                              status=U.SUCCEEDED, outcome_summary="Upgraded to 1.9.0; health checks passed.")
+        subject, blocks = U.compose_email("finished", req, town=TOWN, L=L)
+        out.append(("admin-upgrade", "Admin: upgrade finished", L.build_email(
+            subject=subject, township_name=TOWN, blocks=blocks, logo_url=LOGO, primary_color=BRAND)))
+    except Exception as exc:  # pragma: no cover - preview convenience only
+        print(f"  (skipped upgrade email: {exc})")
 
     # The connector digest composes its own text half, so it is previewed
     # through its real entry point rather than rebuilt here.
@@ -187,13 +240,25 @@ def samples():
                 return self.status
 
         now = datetime.now(timezone.utc)
-        plan = CA.plan([_H("email", "down", "535 Authentication credentials invalid"),
+        plan = CA.plan([_H("maps", "down", "ArcGIS: 498 Invalid token"),
+                        _H("email", "down", "535 Authentication credentials invalid"),
                         _H("sms", "failing", "429 Too Many Requests")], now=now)
         out.append(("admin-connector-digest", "Admin: connector alert digest",
                     CA.compose(plan, town=TOWN, settings_url=f"{PORTAL}/admin#integrations",
-                               now=now)))
+                               now=now, logo_url=LOGO, primary_color=BRAND)))
     except Exception as exc:  # pragma: no cover - preview convenience only
         print(f"  (skipped connector digest: {exc})")
+
+    try:
+        back = _H("maps", "ok")
+        back.alerted_level, back.alerted_at = "broken", now
+        recovered = CA.plan([back], now=now)
+    except Exception:
+        recovered = []
+    if recovered:
+        out.append(("admin-connector-recovered", "Admin: services working again",
+                    CA.compose(recovered, town=TOWN, settings_url=f"{PORTAL}/admin#integrations",
+                               now=now, logo_url=LOGO, primary_color=BRAND)))
 
     out.append(("legacy-confirmation", "Legacy: unbranded confirmation", L.build_email(
         subject="Request #SR-2026-0184 received", township_name="311",

@@ -310,6 +310,8 @@ def compose(
     town: str,
     settings_url: Optional[str] = None,
     now: Optional[datetime] = None,
+    logo_url: Optional[str] = None,
+    primary_color: Optional[str] = None,
 ) -> Dict[str, str]:
     """Subject and body.
 
@@ -332,6 +334,13 @@ def compose(
     broken = [a for a in alerts if a.level == BROKEN]
     at_risk = [a for a in alerts if a.level == AT_RISK]
     recovered = [a for a in alerts if a.kind == "recovered"]
+
+    # The band names the news, as the subject does. Without it the band would
+    # read "Not working right now" whatever was in the email.
+    head = subject(alerts, town)
+    head = head[len(f"[{town}] "):] if head.startswith(f"[{town}] ") else head
+    blocks.append(L.hero(head[:1].upper() + head[1:], eyebrow="Service check",
+                         tone="critical" if broken else "warning" if at_risk else "success"))
 
     if broken:
         lines.append("Not working right now:")
@@ -418,6 +427,8 @@ def compose(
     message = L.build_email(
         subject=subject(alerts, town),
         township_name=town,
+        logo_url=logo_url,
+        primary_color=primary_color or L.DEFAULT_BRAND,
         blocks=blocks,
         preheader=", ".join(a.title for a in (broken or at_risk or recovered))[:120],
         footer_lines=[tail],
@@ -489,7 +500,18 @@ async def dispatch(
                 logger.debug("[Health] could not configure the email sender: %s", str(exc)[:200])
             send = NotificationService.get_instance().send_email
 
-        body = compose(alerts, town=town or "Pinpoint 311", settings_url=settings_url, now=now)
+        # The town's seal and colour, as on every other email it sends.
+        logo_url = primary_color = None
+        try:
+            from sqlalchemy import select as _select
+            from app.models import SystemSettings
+            row = (await db.execute(_select(SystemSettings).order_by(SystemSettings.id).limit(1))).scalar_one_or_none()
+            logo_url = getattr(row, "logo_url", None)
+            primary_color = getattr(row, "primary_color", None)
+        except Exception as exc:  # the alert matters more than its letterhead
+            logger.debug("[Health] could not read branding: %s", str(exc)[:200])
+        body = compose(alerts, town=town or "Pinpoint 311", settings_url=settings_url, now=now,
+                       logo_url=logo_url, primary_color=primary_color)
         delivered = False
         for address in recipients:
             try:

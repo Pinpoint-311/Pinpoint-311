@@ -644,7 +644,8 @@ class NotificationService:
         logo_url: Optional[str],
         primary_color: str,
         portal_url: str,
-        language: str = "en"
+        language: str = "en",
+        step_dates=None
     ):
         """
         Send branded confirmation for a new service request (async - uses Google Translate API).
@@ -662,7 +663,8 @@ class NotificationService:
             description=description,
             address=address,
             portal_url=portal_url,
-            language=language
+            language=language,
+            step_dates=step_dates
         )
         
         # Send email with township name as sender
@@ -709,7 +711,8 @@ class NotificationService:
         logo_url: Optional[str],
         primary_color: str,
         portal_url: str,
-        language: str = "en"
+        language: str = "en",
+        step_dates=None
     ):
         """
         Send branded status update notification with completion photo support.
@@ -729,7 +732,8 @@ class NotificationService:
             completion_message=completion_message,
             completion_photo_url=completion_photo_url,
             portal_url=portal_url,
-            language=language
+            language=language,
+            step_dates=step_dates
         )
         
         if email:
@@ -787,7 +791,9 @@ class NotificationService:
         logo_url: Optional[str],
         primary_color: str,
         portal_url: str,
-        language: str = "en"
+        language: str = "en",
+        step_dates=None,
+        status=None
     ):
         """
         Send notification when staff leaves a public comment.
@@ -804,7 +810,9 @@ class NotificationService:
             comment_author=comment_author,
             comment_content=comment_content,
             portal_url=portal_url,
-            language=language
+            language=language,
+            step_dates=step_dates,
+            status=status
         )
         
         if email:
