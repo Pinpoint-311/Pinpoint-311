@@ -533,7 +533,7 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
             inner.append(_row(_td(
                 f'<p class="es-muted" style="{_micro(LIGHT["muted"])}{align}">{esc(label)}</p>'
                 f'<p class="es-text" dir="auto" style="{_text(LIGHT["text"], 15, "500", "1.5")}'
-                f'padding-top:4px;{align}{_BREAK}">{esc(value)}</p>',
+                f'padding-top:4px;{align}{_BREAK}">{_no_detect(esc(value))}</p>',
                 cls="es-hair-b" if border else "",
                 style=f"padding:12px 0;{border}")))
         inner_table = ('<table role="presentation" cellpadding="0" cellspacing="0" '
@@ -724,15 +724,17 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
 # So the surfaces cannot be made darker. What makes the message readable on
 # them is the text: left to Outlook, labels, dates and the timeline came out
 # a dim lavender at about 3:1. These set them light, through [data-ogsb].
+# Outlook gets the light design back: dark text on white was the one thing
+# that read well, and a mid-tone dark Outlook could not be talked out of was
+# hard to read whatever the text colour.
 OUTLOOK_DARK = {
-    "page": "#05061a",
-    "surface": "#0b0e2a",
-    "panel": "#11153a",
-    "text": "#ffffff",
-    "muted": "#dfe2f5",
-    "link": "#c7d2fe",
-    "dot": "#a5b4fc",
-    "ring_edge": "#c7cbe4",
+    "page": LIGHT["page"],
+    "surface": "#ffffff",
+    "panel": LIGHT["panel"],
+    "text": LIGHT["text"],
+    "muted": LIGHT["muted"],
+    "link": LIGHT["link"],
+    "border": LIGHT["border"],
 }
 
 
@@ -740,23 +742,38 @@ def _outlook_dark(head_deep: str, accent: str) -> str:
     o = OUTLOOK_DARK
     p = "[data-ogsb]"
     tones = "".join(
-        f"      {p} .es-tone-{name} {{ background-color:{o['panel']} !important; border-color:{o['ring_edge']} !important; }}\n"
-        f"      {p} .es-tone-{name}, {p} .es-tone-{name} p {{ color:#ffffff !important; }}\n"
-        for name in TONES)
+        f"      {p} .es-tone-{name} {{ background-color:{t['bg']} !important; border-color:{t['edge']} !important; }}\n"
+        f"      {p} .es-tone-{name}, {p} .es-tone-{name} p {{ color:{t['fg']} !important; }}\n"
+        for name, t in TONES.items())
     return f"""
       {p} .es-page {{ background-color:{o['page']} !important; }}
-      {p} .es-card {{ background-color:{o['surface']} !important; }}
-      {p} .es-panel {{ background-color:{o['panel']} !important; }}
+      {p} .es-card {{ background-color:{o['surface']} !important; border-color:{o['border']} !important; }}
+      {p} .es-panel {{ background-color:{o['panel']} !important; border-color:{o['border']} !important; }}
       {p} .es-cell {{ background-color:{o['surface']} !important; }}
-      {p} .es-head {{ background-color:#312e81 !important; background-image:none !important; }}
+      {p} .es-head {{ background-color:{head_deep} !important; }}
       {p} .es-text, {p} .es-text * {{ color:{o['text']} !important; }}
       {p} .es-muted, {p} .es-muted * {{ color:{o['muted']} !important; }}
       {p} .es-link, {p} .es-link * {{ color:{o['link']} !important; }}
       {p} .es-town, {p} .es-town span {{ color:#ffffff !important; }}
-      {p} .es-on {{ background-color:{o['dot']} !important; }}
-      {p} .es-off {{ background-color:{o['ring_edge']} !important; }}
-      {p} .es-ring {{ background-color:{o['panel']} !important; border-color:{o['ring_edge']} !important; }}
+      {p} .es-on {{ background-color:{accent} !important; }}
+      {p} .es-off {{ background-color:#7f86a6 !important; }}
+      {p} .es-ring {{ background-color:{o['panel']} !important; border-color:#7f86a6 !important; }}
 {tones}"""
+
+
+_NUMBER_THEN_SPACE = re.compile(r"(\d) ")
+
+
+def _no_detect(text: str) -> str:
+    """Keep mail apps from turning an address into a link.
+
+    Outlook and iOS recognise "120 Bridge Street" and make it a map link in
+    their own dark blue, which on Outlook's dark background could not be
+    read (and it swallowed the next label, "Description", into the link). A
+    zero-width space after a house number breaks the pattern; nothing visible
+    changes, and copying the address still works in practice.
+    """
+    return _NUMBER_THEN_SPACE.sub("\\1\u200b ", text)
 
 
 def _keep_light(html: str) -> str:
@@ -996,7 +1013,7 @@ def render_html(
                f'{esc(top["eyebrow"])}</p>') if top.get("eyebrow") else ""
     headline = (f'<tr><td style="padding:0 0 20px 0;">{eyebrow}'
                 f'<h1 class="es-text es-h1" style="{_text(LIGHT["text"], 26, "700", "1.25", "-.2px")}{_BREAK}">'
-                f'{esc(top["title"])}</h1></td></tr>')
+                f'{_no_detect(esc(top["title"]))}</h1></td></tr>')
     timeline = _timeline_html(top, accent, rtl)
 
     return f"""<!DOCTYPE html>

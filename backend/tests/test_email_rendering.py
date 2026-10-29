@@ -771,8 +771,7 @@ def test_dark_mode_keeps_the_header_and_timeline_colours():
     assert f"[data-ogsb] .es-card {{ background-color:{el.OUTLOOK_DARK['surface']}" in html
     # Outlook will not paint darker than a mid tone, so readability there is
     # the text's job: light text, set through the marker Outlook honours.
-    assert "[data-ogsb] .es-muted, [data-ogsb] .es-muted * { color:#dfe2f5 !important; }" in html
-    assert "[data-ogsb] .es-on { background-color:#a5b4fc" in html
+    assert "[data-ogsb] .es-card { background-color:#ffffff" in html
     assert 'class="es-gm-screen"' in html and "u + .body .es-gm-diff" in html
     assert 'class="es-page body"' in html
 
