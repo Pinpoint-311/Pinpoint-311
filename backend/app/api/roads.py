@@ -130,18 +130,24 @@ async def search_roads(
         .where(RoadSegment.name.isnot(None))
     )
     if q and q.strip():
-        raw_q = q.strip()
-        norm_q = normalize_road_name(raw_q)
-        search_pattern = f"%{raw_q}%"
-        norm_pattern = f"%{norm_q}%" if norm_q else search_pattern
-        query = query.where(
-            RoadSegment.name_norm.ilike(norm_pattern) |
-            RoadSegment.name.ilike(search_pattern)
-        )
+        # Every word typed, in any order: "village new" finds New Village Rd,
+        # "571" finds CR 571. Each word may be in the name as written, in its
+        # normalized form ("road" -> "rd"), or in the route reference.
+        import re as _re
+        words = [w for w in _re.split(r"[^0-9A-Za-z]+", q.strip().lower()) if w][:6]
+        for word in words:
+            norm_word = normalize_road_name(f"x {word}").split()[-1] if normalize_road_name(f"x {word}") else word
+            query = query.where(
+                RoadSegment.name_norm.ilike(f"%{norm_word}%")
+                | RoadSegment.name.ilike(f"%{word}%")
+                | RoadSegment.ref.ilike(f"%{word}%")
+            )
 
     query = (
         query.group_by(RoadSegment.name, RoadSegment.ref)
-        .order_by(func.count(RoadSegment.id).desc())
+        # Most segments first (the road itself), then the shortest name: a
+        # ramp named "FR CO 571 NB TO CO 571 SB" should not bury CR 571.
+        .order_by(func.count(RoadSegment.id).desc(), func.length(RoadSegment.name).asc())
         .limit(limit)
     )
 

@@ -235,7 +235,29 @@ def cross_street_names(
         bare = _without_directionals(street)
         if bare:
             names |= {n for n in known if n not in skip and _without_directionals(n) == bare}
+        # A bare number is a route: "571" for CR 571 / County Route 571 / Route 571.
+        if street.strip().isdigit():
+            from app.services.road_matching import routes_match
+            names |= {n for n in known if n not in skip
+                      and routes_match(f"Route {street.strip()}", n)}
+        # The words in any order: "Village New" or "New Village" for New
+        # Village Rd. Every word typed must be in the name; the street still
+        # has to cross the road for this to count, so a loose name cannot
+        # place a limit anywhere the clerk did not mean.
+        words = set(_loose_words(street))
+        if words:
+            names |= {n for n in known if n not in skip and words <= set(_loose_words(n))}
     return sorted(names)
+
+
+def _loose_words(name: str) -> List[str]:
+    from app.services.road_matching import normalize_road_name
+    norm = normalize_road_name(name)
+    if not norm:
+        # normalize drops a leading number as a house number; here a number
+        # alone is the whole name.
+        norm = (name or "").strip().lower()
+    return [w for w in norm.split() if w]
 
 
 def limited_entries(config: Dict[str, Any]) -> List[Tuple[str, RoadEntry]]:

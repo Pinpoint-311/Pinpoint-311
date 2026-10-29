@@ -444,3 +444,15 @@ async def test_unresolvable_limits_claim_the_whole_road_at_runtime(pgdb):
     }]}
     match = await rg.resolve_jurisdiction_spatial(pgdb, config, 40.00005, -74.002)
     assert match is not None and match.name == "County Road Department"
+
+
+def test_a_cross_street_typed_loosely_still_finds_the_road():
+    """A bare route number, or the words in another order, is how a clerk
+    writes it. Only tried when the exact names find no crossing, and only a
+    street that actually crosses the road counts."""
+    from app.services.road_limits import cross_street_names
+    known = ["CR 571", "New Village Rd", "Southfield Rd", "Old Trenton Rd"]
+    assert cross_street_names("571", known, ["Southfield Rd"]) == []
+    assert cross_street_names("571", known, ["Southfield Rd"], loose=True) == ["CR 571"]
+    assert cross_street_names("village new", known, ["Southfield Rd"], loose=True) == ["New Village Rd"]
+    assert cross_street_names("Southfield", known, ["Southfield Rd"], loose=True) == []
