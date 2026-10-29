@@ -698,8 +698,11 @@ def test_request_timeline_dates_and_staff_words():
                                     "open", "in_progress", None, None, "https://311.example",
                                     step_dates=["Oct 28", "Oct 29", None])
     html, text = msg["html"], msg["text"]
-    for word in ("Open", "In progress", "Closed", "Oct 28", "Oct 29"):
+    for word in ("Open", "In progress", "Closed", "Oct\u200b 28", "Oct\u200b 29"):
         assert word in html, word
+    # The zero-width space keeps Outlook and iOS from turning dates into
+    # calendar links; the plain-text part has no such problem.
+    assert "Oct 28" not in html
     assert "✓ In progress · Oct 29" in text
     assert "○ Closed" in text
     assert "=====" not in text  # rules read as noise in a proportional font
@@ -707,7 +710,7 @@ def test_request_timeline_dates_and_staff_words():
                                        "in_progress", "closed", "Patched.", None,
                                        "https://311.example",
                                        step_dates=["Oct 28", "Oct 29", "Oct 30"])
-    assert "Completion message" in closed["html"] and "Oct 30" in closed["html"]
+    assert "Completion message" in closed["html"] and "Oct\u200b 30" in closed["html"]
 
 
 def test_step_dates_use_the_town_clock():
@@ -748,3 +751,17 @@ def test_stats_rows_do_not_share_columns():
     html = el.render_html(township_name="T", logo_url=None, primary_color="#6366f1", title="t",
                           blocks=[el.stats([("a", 1), ("b", 2), ("c", 3), ("d", 4)])])
     assert html.count("table-layout:fixed") == 2
+
+
+def test_dark_mode_keeps_the_header_and_timeline_colours():
+    """Without these, Outlook's dark mode lightened the header to a washed-out
+    violet and recoloured the dots, and Gmail's darkened the white town name
+    on the dark header."""
+    from app.services import email_layout as el
+    html = el.render_html(township_name="Maple Ridge", logo_url=None, primary_color="#6366f1",
+                          title="t", blocks=[el.hero("x", step=1, dates=["Oct 1", "Oct 2"])])
+    dark = html[html.index("prefers-color-scheme: dark"):]
+    assert ".es-head" in dark and ".es-on" in dark and ".es-off" in dark
+    assert "[data-ogsb] .es-head" in html
+    assert 'class="es-gm-screen"' in html and "u + .body .es-gm-diff" in html
+    assert 'class="es-page body"' in html

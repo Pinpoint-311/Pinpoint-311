@@ -714,7 +714,18 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
     return ""
 
 
-def _dark_css() -> str:
+def _keep_light(html: str) -> str:
+    """Light text on the dark header, kept light in Gmail's dark mode.
+
+    Gmail's apps darken light text but leave a dark background alone, so the
+    town's name came out dark on dark. Two blend layers (CSS below, applied
+    only inside Gmail through its `u + .body` wrapper) cancel the inversion
+    and leave the text as written. Everywhere else the spans do nothing.
+    """
+    return f'<span class="es-gm-screen"><span class="es-gm-diff">{html}</span></span>'
+
+
+def _dark_css(head_deep: str = "#1e1b4b", head_mid: str = "#312e81", accent: str = DEFAULT_BRAND) -> str:
     """The dark palette, handed to clients that honour `prefers-color-scheme`.
 
     `!important` throughout because inline styles win otherwise, and the inline
@@ -747,8 +758,25 @@ def _dark_css() -> str:
             f"      {p} .es-tone-{name} p {{ color:{t['dfg']} !important; }}\n"
             for name, t in TONES.items())
 
-    rules.append("@media (prefers-color-scheme: dark) {" + block("") + "}")
-    rules.append(block("[data-ogsc]"))
+    def brand(prefix: str) -> str:
+        # The header and the timeline keep the town's colours in dark mode.
+        # Left to itself Outlook lightens the header to a washed-out violet and
+        # recolours the dots; these say exactly what they should be.
+        p = prefix
+        return f"""
+      {p} .es-head {{ background-color:{head_deep} !important;
+        background-image:linear-gradient(135deg,{head_deep} 0%,{head_mid} 50%,{head_deep} 100%) !important; }}
+      {p} .es-town, {p} .es-town span {{ color:#ffffff !important; }}
+      {p} .es-on {{ background-color:{accent} !important; }}
+      {p} .es-off {{ background-color:#3a3f5c !important; }}
+"""
+
+    rules.append("@media (prefers-color-scheme: dark) {" + block("") + brand("") + "}")
+    rules.append(block("[data-ogsc]") + brand("[data-ogsc]") + brand("[data-ogsb]"))
+    rules.append("""
+      u + .body .es-gm-screen { background:#000; mix-blend-mode:screen; }
+      u + .body .es-gm-diff { background:#000; mix-blend-mode:difference; }
+""")
     return "\n".join(rules)
 
 
@@ -799,7 +827,7 @@ def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
         if i < len(names) - 1:
             stem = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" '
                     f'style="margin-{"right" if rtl else "left"}:4px;"><tr>'
-                    f'<td width="2" height="20" bgcolor="{line}" style="width:2px;height:20px;'
+                    f'<td class="{"es-on" if i < step else "es-off"}" width="2" height="20" bgcolor="{line}" style="width:2px;height:20px;'
                     f'background-color:{line};color:{line};font-size:0;line-height:0;">&nbsp;</td>'
                     '</tr></table>')
         colour = LIGHT["text"] if reached else LIGHT["muted"]
@@ -809,7 +837,7 @@ def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
             '<tr>'
             f'<td width="12" valign="top" style="width:12px;padding-top:5px;">'
             f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-            f'<td width="10" height="10" bgcolor="{dot}" style="width:10px;height:10px;'
+            f'<td class="{"es-on" if reached else "es-off"}" width="10" height="10" bgcolor="{dot}" style="width:10px;height:10px;'
             f'background-color:{dot};color:{dot};border-radius:5px;font-size:0;line-height:0;">&nbsp;</td>'
             f'</tr></table>{stem}</td>'
             f'<td valign="top" style="padding-{"right" if rtl else "left"}:12px;">'
@@ -817,7 +845,9 @@ def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
             f'{esc(name)}</p></td>'
             f'<td valign="top" align="{end}" style="white-space:nowrap;">'
             f'<p class="es-muted" style="{_text(LIGHT["muted"], 13, "500", "1.5")}text-align:{end};">'
-            f'{esc(when)}</p></td>'
+            # A zero-width space after the month: Outlook and iOS otherwise
+            # turn "Oct 29" into a blue calendar link.
+            f'{esc(when).replace(" ", chr(0x200B) + " ", 1)}</p></td>'
             '</tr>')
     return ('<tr><td style="padding:0 0 22px 0;">'
             '<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr>'
@@ -888,7 +918,7 @@ def render_html(
                      f'<img class="es-logo" src="{esc(logo)}" alt="{town}" width="48" height="48" '
                      f'style="display:block;width:48px;height:48px;border:0;border-radius:24px;"></td>')
     tag_html = (f'<p style="{_text(tag_colour, 13, "500", "1.4")}padding-top:2px;">'
-                f'{esc(tagline)}</p>') if tagline else ""
+                f'{_keep_light(esc(tagline))}</p>') if tagline else ""
 
     footer_html = "".join(
         f'<p class="es-muted" style="{_text(LIGHT["muted"], 12, "400", "1.6")}'
@@ -956,10 +986,10 @@ def render_html(
       .es-h1 {{ font-size:20px !important; }}
       .es-th, .es-td {{ padding:9px 6px !important; font-size:12px !important; }}
     }}
-{_dark_css()}
+{_dark_css(head_deep, head_mid, accent)}
   </style>
 </head>
-<body class="es-page"{dir_attr} style="margin:0;padding:0;width:100%;background-color:{LIGHT['page']};color:{LIGHT['text']};font-family:{FONT};">
+<body class="es-page body"{dir_attr} style="margin:0;padding:0;width:100%;background-color:{LIGHT['page']};color:{LIGHT['text']};font-family:{FONT};">
 {pre}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="es-page" bgcolor="{LIGHT['page']}" style="background-color:{LIGHT['page']};color:{LIGHT['text']};">
   <tr>
@@ -970,7 +1000,7 @@ def render_html(
             <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
               {logo_cell}
               <td valign="middle" style="text-align:{start};">
-                <p class="es-town" style="{_text('#ffffff', 22, '700', '1.25', '-.2px')}{_BREAK}">{town}</p>
+                <p class="es-town" style="{_text('#ffffff', 22, '700', '1.25', '-.2px')}{_BREAK}">{_keep_light(town)}</p>
                 {tag_html}
               </td>
             </tr></table>
