@@ -767,6 +767,8 @@ def test_dark_mode_keeps_the_header_and_timeline_colours():
     # panels need the dark palette there too, or Outlook's grey stays.
     for cls in (".es-page", ".es-card", ".es-panel"):
         assert f"[data-ogsb] {cls}" in html, cls
+    # Outlook lightens what it is given, so its palette is its own, darker one.
+    assert f"[data-ogsb] .es-card {{ background-color:{el.OUTLOOK_DARK['surface']}" in html
     assert 'class="es-gm-screen"' in html and "u + .body .es-gm-diff" in html
     assert 'class="es-page body"' in html
 

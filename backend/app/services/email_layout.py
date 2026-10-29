@@ -714,6 +714,35 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
     return ""
 
 
+# What Outlook's apps are told to paint in dark mode. Measured on Outlook for
+# iPhone with a test message: it ignores prefers-color-scheme but honours
+# `[data-ogsb]` rules -- and then lightens whatever it is given by about 25
+# points per channel, as it lightens every background into a mid-dark band
+# (asked for #0f3d2e, drew #285644). The ordinary dark palette therefore came
+# out a neutral grey. These are darker and indigo-tinted so that, after
+# Outlook's lightening, the message lands on dark indigo, not grey.
+OUTLOOK_DARK = {
+    "page": "#05061a",
+    "surface": "#0b0e2a",
+    "panel": "#11153a",
+    "ring": "#11153a",
+}
+
+
+def _outlook_dark(head_deep: str, accent: str) -> str:
+    o = OUTLOOK_DARK
+    head = mix(head_deep, "#000000", 0.45)
+    return f"""
+      [data-ogsb] .es-page {{ background-color:{o['page']} !important; }}
+      [data-ogsb] .es-card {{ background-color:{o['surface']} !important; }}
+      [data-ogsb] .es-panel {{ background-color:{o['panel']} !important; }}
+      [data-ogsb] .es-cell {{ background-color:{o['surface']} !important; }}
+      [data-ogsb] .es-head {{ background-color:{head} !important; background-image:none !important; }}
+      [data-ogsb] .es-on {{ background-color:{accent} !important; }}
+      [data-ogsb] .es-ring {{ background-color:{o['ring']} !important; }}
+"""
+
+
 def _keep_light(html: str) -> str:
     """Light text on the dark header, kept light in Gmail's dark mode.
 
@@ -778,8 +807,7 @@ def _dark_css(head_deep: str = "#1e1b4b", head_mid: str = "#312e81", accent: str
     # on backgrounds. Only data-ogsc was covered here, so Outlook's own mid
     # grey stayed on the page, the card and the panels. Both markers now
     # restate the whole dark palette.
-    rules.append(block("[data-ogsc]") + brand("[data-ogsc]")
-                 + block("[data-ogsb]") + brand("[data-ogsb]"))
+    rules.append(block("[data-ogsc]") + brand("[data-ogsc]") + _outlook_dark(head_deep, accent))
     rules.append("""
       u + .body .es-gm-screen { background:#000; mix-blend-mode:screen; }
       u + .body .es-gm-diff { background:#000; mix-blend-mode:difference; }
