@@ -715,32 +715,48 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
 
 
 # What Outlook's apps are told to paint in dark mode. Measured on Outlook for
-# iPhone with a test message: it ignores prefers-color-scheme but honours
-# `[data-ogsb]` rules -- and then lightens whatever it is given by about 25
-# points per channel, as it lightens every background into a mid-dark band
-# (asked for #0f3d2e, drew #285644). The ordinary dark palette therefore came
-# out a neutral grey. These are darker and indigo-tinted so that, after
-# Outlook's lightening, the message lands on dark indigo, not grey.
+# iPhone with test messages:
+#   * it ignores prefers-color-scheme, and rules keyed on [data-ogsc];
+#   * it applies rules keyed on [data-ogsb] (the marker it puts on elements
+#     whose background it repainted) -- including their `color`;
+#   * it will not paint a background darker than about #484a69: asked for
+#     #0b0e2a it drew #484a69, close to the grey it picks by itself.
+# So the surfaces cannot be made darker. What makes the message readable on
+# them is the text: left to Outlook, labels, dates and the timeline came out
+# a dim lavender at about 3:1. These set them light, through [data-ogsb].
 OUTLOOK_DARK = {
     "page": "#05061a",
     "surface": "#0b0e2a",
     "panel": "#11153a",
-    "ring": "#11153a",
+    "text": "#ffffff",
+    "muted": "#dfe2f5",
+    "link": "#c7d2fe",
+    "dot": "#a5b4fc",
+    "ring_edge": "#c7cbe4",
 }
 
 
 def _outlook_dark(head_deep: str, accent: str) -> str:
     o = OUTLOOK_DARK
-    head = mix(head_deep, "#000000", 0.45)
+    p = "[data-ogsb]"
+    tones = "".join(
+        f"      {p} .es-tone-{name} {{ background-color:{o['panel']} !important; border-color:{o['ring_edge']} !important; }}\n"
+        f"      {p} .es-tone-{name}, {p} .es-tone-{name} p {{ color:#ffffff !important; }}\n"
+        for name in TONES)
     return f"""
-      [data-ogsb] .es-page {{ background-color:{o['page']} !important; }}
-      [data-ogsb] .es-card {{ background-color:{o['surface']} !important; }}
-      [data-ogsb] .es-panel {{ background-color:{o['panel']} !important; }}
-      [data-ogsb] .es-cell {{ background-color:{o['surface']} !important; }}
-      [data-ogsb] .es-head {{ background-color:{head} !important; background-image:none !important; }}
-      [data-ogsb] .es-on {{ background-color:{accent} !important; }}
-      [data-ogsb] .es-ring {{ background-color:{o['ring']} !important; }}
-"""
+      {p} .es-page {{ background-color:{o['page']} !important; }}
+      {p} .es-card {{ background-color:{o['surface']} !important; }}
+      {p} .es-panel {{ background-color:{o['panel']} !important; }}
+      {p} .es-cell {{ background-color:{o['surface']} !important; }}
+      {p} .es-head {{ background-color:#312e81 !important; background-image:none !important; }}
+      {p} .es-text, {p} .es-text * {{ color:{o['text']} !important; }}
+      {p} .es-muted, {p} .es-muted * {{ color:{o['muted']} !important; }}
+      {p} .es-link, {p} .es-link * {{ color:{o['link']} !important; }}
+      {p} .es-town, {p} .es-town span {{ color:#ffffff !important; }}
+      {p} .es-on {{ background-color:{o['dot']} !important; }}
+      {p} .es-off {{ background-color:{o['ring_edge']} !important; }}
+      {p} .es-ring {{ background-color:{o['panel']} !important; border-color:{o['ring_edge']} !important; }}
+{tones}"""
 
 
 def _keep_light(html: str) -> str:
