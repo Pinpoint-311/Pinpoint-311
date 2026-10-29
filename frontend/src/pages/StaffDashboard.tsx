@@ -882,6 +882,31 @@ export default function StaffDashboard() {
     };
     useEffect(() => { if (!isNarrowViewport) setListHeaderCollapsed(false); }, [isNarrowViewport]);
 
+    /* The same on an open request. Its pinned header -- status buttons, then
+     * department, assignee, legal hold and archive -- took about 40% of a
+     * phone screen for as long as you scrolled. Scrolled down, everything
+     * under Open / In progress / Closed folds away behind a one-line "More
+     * actions"; back at the top it opens. Same hysteresis and spacer as the
+     * list, for the same reasons. */
+    const [detailCollapsed, setDetailCollapsed] = useState(false);
+    const [detailSpacer, setDetailSpacer] = useState(0);
+    const detailExtrasRef = useRef<HTMLDivElement>(null);
+    const onDetailScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        if (!isNarrowViewport) { if (detailCollapsed) setDetailCollapsed(false); return; }
+        const el = e.currentTarget;
+        const top = el.scrollTop;
+        if (!detailCollapsed && top > 64 && el.scrollHeight - el.clientHeight > 64) {
+            const active = document.activeElement;
+            if (active && detailExtrasRef.current?.contains(active)) return;
+            setDetailSpacer(detailExtrasRef.current?.offsetHeight || 0);
+            setDetailCollapsed(true);
+        } else if (detailCollapsed && top < 8) {
+            setDetailCollapsed(false);
+            setDetailSpacer(0);
+        }
+    };
+    useEffect(() => { setDetailCollapsed(false); setDetailSpacer(0); }, [selectedRequest?.service_request_id, isNarrowViewport]);
+
     // Lock body scroll when mobile overlay is open to prevent scroll bleed-through
     useEffect(() => {
         if (selectedRequest && window.innerWidth < 1024) {
@@ -1486,7 +1511,7 @@ export default function StaffDashboard() {
 
                 {/* Dashboard View */}
                 {currentView === 'dashboard' && (
-                    <div className="flex-1 flex flex-col p-4 lg:p-6 overflow-auto">
+                    <div className="flex-1 flex flex-col p-4 pb-24 lg:p-6 overflow-auto">
                         {/* Map Section */}
                         <div className="flex-1 min-h-[400px] lg:min-h-[500px] mb-6 rounded-xl overflow-hidden">
                             {mapProviderReady(mapsConfig) ? (
@@ -1557,7 +1582,7 @@ export default function StaffDashboard() {
 
                 {/* Statistics View — Dark Glassmorphism Design */}
                 {currentView === 'statistics' && (
-                    <div className="flex-1 p-3 sm:p-6 lg:p-8 overflow-auto">
+                    <div className="flex-1 p-3 pb-24 sm:p-6 sm:pb-24 lg:p-8 overflow-auto">
                         <div className="max-w-7xl mx-auto space-y-4 sm:space-y-6">
                             {/* Header */}
                             <div className="space-y-3">
@@ -2352,7 +2377,7 @@ export default function StaffDashboard() {
                 {!chatOpen && (currentView === 'statistics' || currentView === 'dashboard') && (
                     <button
                         onClick={() => setChatOpen(true)}
-                        className="fixed z-[55] animate-pulse"
+                        className="fixed z-[55]"
                         style={{
                             bottom: 'calc(1.5rem + env(safe-area-inset-bottom, 0px))',
                             right: '1.5rem',
@@ -2781,6 +2806,8 @@ export default function StaffDashboard() {
                         {/* Detail Panel - Shows as overlay on mobile, side panel on desktop */}
                         <div
                             ref={detailPanelRef}
+                            onScroll={onDetailScroll}
+                            style={detailCollapsed && detailSpacer ? { paddingBottom: detailSpacer } : undefined}
                             className={`${selectedRequest ? 'fixed inset-0 z-50 lg:relative lg:inset-auto overflow-y-auto overscroll-contain touch-pan-y' : 'hidden'} lg:flex flex-1 flex-col bg-slate-900 lg:overflow-y-auto h-full`}
                         >
                             {/* Mobile Back Button */}
@@ -2869,7 +2896,7 @@ export default function StaffDashboard() {
                                                 <h2
                                                     ref={detailHeadingRef}
                                                     tabIndex={-1}
-                                                    className="text-base sm:text-lg font-semibold text-white truncate focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+                                                    className="text-base sm:text-lg font-semibold text-white truncate focus:outline-none rounded"
                                                 >
                                                     {selectedRequest.service_name}
                                                     <span className="sr-only">, request {selectedRequest.service_request_id}</span>
@@ -2968,6 +2995,17 @@ export default function StaffDashboard() {
                                             <button type="button" aria-pressed={selectedRequest.status === 'closed'} onClick={() => handleStatusChange('closed')} className={`flex-1 py-1.5 sm:py-2 px-2 sm:px-3 rounded-lg text-xs sm:text-sm font-medium transition-all ${selectedRequest.status === 'closed' ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-lg shadow-emerald-500/30 ring-2 ring-white/20' : 'bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:text-white'}`}>Closed</button>
                                         </div>
 
+                                        {detailCollapsed && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setDetailCollapsed(false); setDetailSpacer(0); }}
+                                                aria-expanded={false}
+                                                className="w-full flex items-center justify-center gap-1.5 py-1 text-xs text-white/60 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 rounded"
+                                            >
+                                                More actions <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                                            </button>
+                                        )}
+                                        <div ref={detailExtrasRef} className={detailCollapsed ? 'hidden' : 'space-y-2 sm:space-y-3'}>
                                         {/* Row 3: Assignment Dropdowns - More compact on mobile */}
                                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                             {/* A draft's null means "none" and must not fall back to the
@@ -3188,6 +3226,7 @@ export default function StaffDashboard() {
                                             </p>
                                         )}
                                         </>)}
+                                        </div>
                                     </div>
 
                                     {/* Scrollable Content - Professional Government Styling */}
@@ -4107,12 +4146,12 @@ export default function StaffDashboard() {
                                                         value={newComment}
                                                         onChange={(e) => setNewComment(e.target.value)}
                                                         onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleAddComment()}
-                                                        className="flex-1 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm px-3.5 py-2.5 placeholder:text-white/40 transition-all focus:outline-none focus:border-primary-400/50 focus:bg-white/[0.06] focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]"
+                                                        className="flex-1 min-w-0 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm px-3.5 py-2.5 placeholder:text-white/40 transition-all focus:outline-none focus:border-primary-400/50 focus:bg-white/[0.06] focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]"
                                                     />
                                                     <button
                                                         onClick={handleAddComment}
                                                         disabled={!newComment.trim() || isSubmittingComment}
-                                                        className="px-4 py-2 rounded-2xl border border-primary-400/50 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500 text-white text-sm font-semibold shadow-lg shadow-primary-500/25 hover:shadow-primary-500/40 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
+                                                        className="shrink-0 px-4 py-2 rounded-2xl border border-primary-400/50 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500 text-white text-sm font-semibold shadow-lg shadow-primary-500/25 hover:shadow-primary-500/40 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300"
                                                         aria-label="Send comment"
                                                     >
                                                         <Send className="w-4 h-4" aria-hidden="true" />

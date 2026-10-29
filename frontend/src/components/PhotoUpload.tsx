@@ -19,6 +19,9 @@ interface PhotoUploadProps {
      *  Absent means the host is not screening -- the control then behaves
      *  exactly as it did before screening existed. */
     statuses?: PhotoStatus[];
+    /** The visible label. `null` when the host form already labels the
+     *  control (the staff intake did, so it said "Photos" twice). */
+    label?: string | null;
 }
 
 /**
@@ -102,7 +105,7 @@ export function renderableSrc(url: string): string | null {
     return RENDERABLE_SRC.test(url) ? url : null;
 }
 
-export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 3, statuses }: PhotoUploadProps) {
+export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 3, statuses, label }: PhotoUploadProps) {
     const inputRef = useRef<HTMLInputElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const removeRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -171,9 +174,11 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
 
     return (
         <div className="space-y-3">
-            <span className="block text-sm font-medium text-white/70">
-                {"Photos (optional, max 3)"}
-            </span>
+            {label !== null && (
+                <span className="block text-sm font-medium text-white/70">
+                    {label ?? "Photos (optional, max 3)"}
+                </span>
+            )}
             <p id={hintId} className="sr-only">
                 Optional. You can attach up to {maxPhotos} photos of the issue.
             </p>

@@ -1002,6 +1002,7 @@ export default function ManualIntake({
                                     statuses={photos.statuses}
                                     onAdd={photos.add}
                                     onRemove={photos.remove}
+                                    label={null}
                                 />
                             </div>
                         </section>
