@@ -145,7 +145,7 @@ def test_caddy_reloads_itself_when_a_site_file_changes():
     from app.services.caddy_config import RELOAD_STATUS_NAME
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     script = compose["services"]["caddy"]["command"][-1]
-    assert "inotifyd - /etc/caddy/tenants" in script
+    assert "inotifyd - " in script and "/etc/caddy/tenants:wymnd" in script
     assert "caddy reload --config /etc/caddy/Caddyfile" in script
     assert RELOAD_STATUS_NAME in script and not RELOAD_STATUS_NAME.endswith(".caddy")
     # Compose would otherwise interpolate these as its own variables.

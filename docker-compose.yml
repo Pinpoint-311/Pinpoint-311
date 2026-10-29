@@ -284,7 +284,9 @@ services:
     # That is what lets the admin API stay on localhost: the backend writes
     # the file and never talks to Caddy. After each reload the watcher records
     # the outcome in .caddy-reload-status (not *.caddy, so never imported),
-    # which is how the backend learns its change is live. inotifyd is
+    # which is how the backend learns its change is live. A host that gives
+    # Caddy more than one site folder lists them all in CADDY_WATCH_DIRS
+    # ("/dir1:wymnd /dir2:wymnd"). inotifyd is
     # BusyBox's, already in the image. A failed reload keeps the running config.
     command:
       - sh
@@ -295,7 +297,7 @@ services:
         trap 'kill -TERM "$$caddy_pid"' TERM INT
         (
           sleep 3
-          inotifyd - /etc/caddy/tenants:wymnd | while read -r _ev _dir file; do
+          inotifyd - $${CADDY_WATCH_DIRS:-/etc/caddy/tenants:wymnd} | while read -r _ev dir file; do
             case "$$file" in *.caddy) ;; *) continue ;; esac
             sleep 1
             if caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
@@ -303,7 +305,8 @@ services:
             else
               result=failed; echo "site files changed; caddy reload FAILED, previous config kept" >&2
             fi
-            printf '%s\n' "$$result" > /etc/caddy/tenants/.caddy-reload-status 2>/dev/null || true
+            # Next to the file that changed: each folder's writer reads its own.
+            printf '%s\n' "$$result" > "$$dir/.caddy-reload-status" 2>/dev/null || true
           done
         ) &
         wait "$$caddy_pid"
