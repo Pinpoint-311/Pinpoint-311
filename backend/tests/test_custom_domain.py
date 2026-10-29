@@ -130,10 +130,39 @@ def test_the_custom_domain_snippet_is_imported_exactly_once(caddyfile):
     assert caddyfile.count("import /etc/caddy/tenants/") == 1
 
 
-def test_the_admin_endpoint_is_reachable_from_the_backend(caddyfile):
-    """Without this the reload is refused every time, which is exactly the
-    symptom: "Caddyfile saved but could not reload Caddy automatically"."""
-    assert "admin 0.0.0.0:2019" in caddyfile
+def test_the_admin_api_is_not_open_to_the_network(caddyfile):
+    """On 0.0.0.0 any container on the proxy's network -- on a shared host,
+    every other town's backend -- could replace the whole proxy config."""
+    assert "admin 0.0.0.0" not in caddyfile
+    assert "admin localhost:2019" in caddyfile
+
+
+def test_caddy_reloads_itself_when_a_site_file_changes():
+    """What replaces the backend's reload call: a watcher in the caddy
+    service that reloads on a *.caddy change and records the outcome where
+    the backend reads it."""
+    import yaml
+    from app.services.caddy_config import RELOAD_STATUS_NAME
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    script = compose["services"]["caddy"]["command"][-1]
+    assert "inotifyd - /etc/caddy/tenants" in script
+    assert "caddy reload --config /etc/caddy/Caddyfile" in script
+    assert RELOAD_STATUS_NAME in script and not RELOAD_STATUS_NAME.endswith(".caddy")
+    # Compose would otherwise interpolate these as its own variables.
+    assert "$caddy_pid" not in script.replace("$$caddy_pid", "")
+
+
+def test_the_reload_outcome_is_only_believed_when_newer_than_the_write(tmp_path):
+    import os
+    from app.services.caddy_config import RELOAD_STATUS_NAME, reload_outcome
+    status = tmp_path / RELOAD_STATUS_NAME
+    assert reload_outcome(str(tmp_path), 0) is None  # no watcher has ever written
+    status.write_text("ok\n")
+    os.utime(status, (1000, 1000))
+    assert reload_outcome(str(tmp_path), 2000) is None  # an older reload
+    assert reload_outcome(str(tmp_path), 500) == "ok"
+    status.write_text("failed\n")
+    assert reload_outcome(str(tmp_path), 0) == "failed"
 
 
 def test_the_backend_can_write_where_caddy_reads():

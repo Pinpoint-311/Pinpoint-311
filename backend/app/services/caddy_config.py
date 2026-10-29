@@ -79,6 +79,29 @@ def upstreams() -> tuple:
     return backend, frontend
 
 
+# Written by the watcher in the caddy service after every reload it runs.
+RELOAD_STATUS_NAME = ".caddy-reload-status"
+
+
+def reload_outcome(snippet_dir: str, since: float):
+    """'ok' or 'failed' once Caddy has reloaded after `since`; None before.
+
+    The status file is newer than the snippet only if the Caddy that wrote it
+    watches this folder -- so a folder Caddy never reads stays None, and is
+    reported as not served rather than as a success.
+    """
+    import os
+    path = os.path.join(snippet_dir, RELOAD_STATUS_NAME)
+    try:
+        if os.path.getmtime(path) < since:
+            return None
+        with open(path, "r", encoding="utf-8") as handle:
+            word = handle.read(32).strip()
+    except OSError:
+        return None
+    return word if word in ("ok", "failed") else None
+
+
 def serves(config: object, domain: str) -> bool:
     """Whether a loaded Caddy JSON config routes `domain` anywhere.
 

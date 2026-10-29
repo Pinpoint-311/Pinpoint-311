@@ -1,15 +1,12 @@
 {
-	# Reachable from the backend container so a domain change can reload Caddy.
-	#
-	# Caddy's admin endpoint listens on localhost:2019 inside its own container
-	# by default. This file never said otherwise, so the reload the backend has
-	# always attempted -- POST http://caddy:2019/load -- was refused every
-	# time, and an administrator saving a domain got "could not reload Caddy
-	# automatically" with no way to tell why.
-	#
-	# Port 2019 is not published in docker-compose, so this is reachable from
-	# the compose network and not from outside it.
-	admin 0.0.0.0:2019
+	# The admin API stays inside Caddy's own container (its default, said out
+	# loud). It used to listen on 0.0.0.0:2019 so a backend could POST a reload
+	# after a domain change -- which let any container on the same network,
+	# on a shared host every other town's backend, replace this proxy's whole
+	# config: routes, certificates, security headers. Caddy now reloads itself
+	# when a file in /etc/caddy/tenants changes (docker-compose.yml, the caddy
+	# service's command), so nothing outside needs the admin API at all.
+	admin localhost:2019
 }
 
 # Everything a Pinpoint site serves, in one place.

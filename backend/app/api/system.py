@@ -4837,8 +4837,9 @@ async def get_current_version(db: AsyncSession = Depends(get_db), _: User = Depe
 
 # ============ Custom Domain ============
 
-# Caddy's admin API, inside the compose network. Port 2019 is not published,
-# so this is reachable from sibling containers and not from the internet.
+# Caddy's admin API, for deployments still on the old compose file only. The
+# shipped Caddyfile keeps it on localhost and Caddy reloads itself when a site
+# file changes, recording the outcome next to the snippets.
 CADDY_ADMIN = os.environ.get("CADDY_ADMIN_URL", "http://caddy:2019")
 
 
@@ -4880,6 +4881,8 @@ async def configure_domain(
 
     snippet_dir = os.environ.get("CADDY_TENANT_PATH", "/etc/caddy/tenants")
     snippet_path = os.path.join(snippet_dir, snippet_name())
+    import time as _time
+    written_at = _time.time() - 1  # file times can be coarser than time.time()
     try:
         os.makedirs(snippet_dir, exist_ok=True)
         with open(snippet_path, "w") as handle:
@@ -4897,25 +4900,30 @@ async def configure_domain(
             **describe_reload(False, "the reverse proxy config could not be written"),
         }
 
-    reload_ok, detail = await _reload_caddy()
-    if reload_ok and await _caddy_serves(domain) is False:
+    # Caddy's own watcher reloads on the write above and records the outcome.
+    outcome = await _wait_for_reload(snippet_dir, written_at)
+    if outcome == "ok":
+        return {"status": "success", "domain": domain, "url": f"https://{domain}",
+                **describe_reload(True)}
+    if outcome == "failed":
         return {"status": "partial", "domain": domain, "url": f"https://{domain}",
-                **describe_not_served(domain)}
-    return {
-        "status": "success" if reload_ok else "partial",
-        "domain": domain,
-        "url": f"https://{domain}",
-        **describe_reload(reload_ok, detail),
-    }
+                **describe_reload(False, "the web server refused the new config and kept the old one")}
+    # No word from a watcher: an older compose file (open admin API, no
+    # watcher), or a folder this server's Caddy does not read.
+    reload_ok, _detail = await _reload_caddy()
+    if reload_ok and await _caddy_serves(domain) is not False:
+        return {"status": "success", "domain": domain, "url": f"https://{domain}",
+                **describe_reload(True)}
+    return {"status": "partial", "domain": domain, "url": f"https://{domain}",
+            **describe_not_served(domain)}
 
 
 async def _reload_caddy():
-    """Ask Caddy to re-read its config. (ok, detail)
+    """Ask Caddy's admin API to re-read its config. (ok, detail)
 
-    The admin endpoint has to be reachable for this to work at all, which is
-    why the shipped Caddyfile sets `admin 0.0.0.0:2019` -- it defaults to
-    localhost inside Caddy's own container, so this call was refused every
-    time it had ever been made.
+    Only a fallback now: the shipped Caddyfile keeps the admin API on
+    localhost, so this is refused unless the deployment still runs the old
+    compose file, which opened it to the network.
     """
     import httpx
     try:
@@ -4944,7 +4952,8 @@ async def _reload_caddy():
 
 
 async def _caddy_serves(domain: str):
-    """True or False when Caddy can be asked, None when it cannot."""
+    """From the admin API, on a deployment where it is still open: True or
+    False, or None when it cannot be asked (the normal case now)."""
     import httpx
     from app.services.caddy_config import serves
     try:
@@ -4955,6 +4964,30 @@ async def _caddy_serves(domain: str):
         return serves(response.json(), domain)
     except Exception:
         return None
+
+
+async def _wait_for_reload(snippet_dir: str, since: float, seconds: int = 10):
+    import asyncio
+    from app.services.caddy_config import reload_outcome
+    for _ in range(seconds * 2):
+        outcome = reload_outcome(snippet_dir, since)
+        if outcome:
+            return outcome
+        await asyncio.sleep(0.5)
+    return None
+
+
+def _domain_live(domain: str):
+    """Whether the saved domain's snippet is in a config Caddy has loaded:
+    True, False, or None when that cannot be told."""
+    from app.services.caddy_config import reload_outcome, snippet_name
+    snippet_dir = os.environ.get("CADDY_TENANT_PATH", "/etc/caddy/tenants")
+    try:
+        written = os.path.getmtime(os.path.join(snippet_dir, snippet_name()))
+    except OSError:
+        return False
+    outcome = reload_outcome(snippet_dir, written - 1)
+    return None if outcome is None else outcome == "ok"
 
 
 @router.get("/domain/status")
@@ -4969,11 +5002,16 @@ async def get_domain_status(
     settings = result.scalar_one_or_none()
     domain = settings.custom_domain if settings else None
     managed = bool(_app_settings().managed_mode)
+    serving = None
+    if domain and not managed:
+        serving = _domain_live(domain)
+        if serving is None:
+            serving = await _caddy_serves(domain)
 
     return {
         "custom_domain": domain,
         # None when Caddy cannot be asked (a hosted town, or a proxy elsewhere).
-        "serving": None if (managed or not domain) else await _caddy_serves(domain),
+        "serving": serving,
         "managed": managed,
         # Was a hardcoded IP of one particular machine, which is wrong for
         # every self-hosted town and is the address they are told to point DNS
