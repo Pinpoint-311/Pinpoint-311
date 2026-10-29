@@ -724,13 +724,18 @@ def _block_html(block: Dict[str, Any], brand: str, rtl: bool) -> str:
 # So the surfaces cannot be made darker. What makes the message readable on
 # them is the text: left to Outlook, labels, dates and the timeline came out
 # a dim lavender at about 3:1. These set them light, through [data-ogsb].
-# Outlook gets the light design back: dark text on white was the one thing
-# that read well, and a mid-tone dark Outlook could not be talked out of was
-# hard to read whatever the text colour.
+# Measured with a calibration message on Outlook for iPhone (dark mode): of
+# every background it is given, pure white becomes its own black (#141414)
+# and anything else -- near-white, tinted or dark -- becomes the same mid tone
+# (#4b4c5x, only the tint varies). There are two shades to design with, so
+# page, card and panels are all white, which Outlook paints one even black,
+# separated by its grey hairlines; the header keeps the town's colour, which
+# it paints as a purple band. Lighter panels came out mid grey inside a black
+# card, which read as a hole.
 OUTLOOK_DARK = {
-    "page": LIGHT["page"],
+    "page": "#ffffff",
     "surface": "#ffffff",
-    "panel": LIGHT["panel"],
+    "panel": "#ffffff",
     "text": LIGHT["text"],
     "muted": LIGHT["muted"],
     "link": LIGHT["link"],
