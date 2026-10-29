@@ -193,6 +193,16 @@ async def configure_notifications(db):
 
 
 
+def staff_request_link(portal_url: str, request) -> str:
+    """The staff dashboard's address for one request, in the form its Share
+    button copies: the list the request is on, then the request. The emails
+    used `/staff#request/<id>`, which the dashboard does not route, so the
+    link opened the dashboard with nothing selected."""
+    status = getattr(request.status, "value", request.status)
+    view = {"open": "active", "in_progress": "in_progress"}.get(status, "resolved")
+    return f"{portal_url}/staff#{view}/request/{request.service_request_id}"
+
+
 async def _step_dates(db, request, timezone_name=None, language: str = "en"):
     """When the request reached Open, In progress and Closed, for the email
     timeline. Open is when it was filed and Closed when it was closed; In
@@ -859,7 +869,7 @@ def send_department_notification(request_id: int, department_email: str = None):
                     
                     # Build notification content
                     subject = f"New request: {request.service_name}"
-                    staff_link = f"{portal_url}/staff#request/{request.service_request_id}"
+                    staff_link = staff_request_link(portal_url, request)
 
                     message = L.build_email(
                         subject=subject,
@@ -1079,7 +1089,7 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
                 for a in admin_result.scalars().all():
                     recipients[a.id] = a
 
-            staff_link = f"{portal_url}/staff#request/{request.service_request_id}"
+            staff_link = staff_request_link(portal_url, request)
             from app.services.email_templates import staff_status_label
             status_text = staff_status_label(request.status, getattr(request, 'closed_substatus', None))
             subject = f"{label}: {request.service_request_id} — {request.service_name}"
@@ -1208,7 +1218,7 @@ def notify_staff_of_assignment(request_id: int, actor: str = None):
             primary_color = settings.primary_color if settings else "#6366f1"
             portal_url = await _portal_url(db)
 
-            staff_link = f"{portal_url}/staff#request/{request.service_request_id}"
+            staff_link = staff_request_link(portal_url, request)
             from app.services.email_templates import staff_status_label
             status_text = staff_status_label(request.status, getattr(request, 'closed_substatus', None))
             department_name = department.name if department else None

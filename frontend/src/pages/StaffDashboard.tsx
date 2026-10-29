@@ -177,6 +177,19 @@ export default function StaffDashboard() {
             return;
         }
 
+        // `request/<id>`, with no list: what staff emails linked to before they
+        // used the Share button's form. Open the request on the list its
+        // status puts it on, so links already in people's inboxes still work.
+        if (parts[0] === 'request' && parts[1]) {
+            setCurrentView('active');
+            loadRequestDetail(parts[1]).then(detail => {
+                if (!detail) return;
+                setCurrentView(detail.status === 'in_progress' ? 'in_progress'
+                    : detail.status === 'closed' ? 'resolved' : 'active');
+            });
+            return;
+        }
+
         if (validViews.includes(view)) {
             setCurrentView(view);
             if (parts[1] === 'request' && parts[2]) {
@@ -827,6 +840,15 @@ export default function StaffDashboard() {
     }, []);
     const listBehindOverlay = !!selectedRequest && isNarrowViewport;
 
+    /* Which list this is, in the staff portal's status words. On a phone the
+     * side menu is closed, so the list's own title and the top bar are the
+     * only places that say whether these are open, in progress or closed. */
+    const VIEW_NAMES: Record<string, string> = {
+        dashboard: 'Dashboard', active: 'Open', in_progress: 'In progress',
+        resolved: 'Closed', statistics: 'Statistics',
+    };
+    const viewName = VIEW_NAMES[currentView] || 'Staff Dashboard';
+
     /* On a phone the list header (title, search, filters, sort) took most of
      * the screen, so scrolling through incidents meant a thumbnail of a list.
      * Scrolled down, it collapses to the three scope buttons, which stay put,
@@ -835,22 +857,27 @@ export default function StaffDashboard() {
      * flickering at the edge, and it never closes while focus is inside it --
      * somebody typing a search is not done with it. */
     const [listHeaderCollapsed, setListHeaderCollapsed] = useState(false);
+    // Height the header gives up when it collapses, added under the list while
+    // collapsed. Without it the list grows by that much, a short list (In
+    // progress, Closed) has nothing left to scroll, the browser clamps
+    // scrollTop to 0 and the header springs open again -- which is why the
+    // collapse used to need 480px of slack and only ever happened on Open.
+    const [collapseSpacer, setCollapseSpacer] = useState(0);
     const listHeaderExtrasRef = useRef<HTMLDivElement>(null);
     const listHeaderTopRef = useRef<HTMLDivElement>(null);
     const onListScroll = (e: React.UIEvent<HTMLDivElement>) => {
         if (!isNarrowViewport) { if (listHeaderCollapsed) setListHeaderCollapsed(false); return; }
         const el = e.currentTarget;
         const top = el.scrollTop;
-        // Only when the list is long enough to stay scrolled once the header
-        // shrinks; otherwise the browser clamps scrollTop to 0, the header
-        // opens again, and it flickers between the two.
         const room = el.scrollHeight - el.clientHeight;
-        if (!listHeaderCollapsed && top > 48 && room > 480) {
+        if (!listHeaderCollapsed && top > 48 && room > 48) {
             const active = document.activeElement;
             if (active && (listHeaderExtrasRef.current?.contains(active) || listHeaderTopRef.current?.contains(active))) return;
+            setCollapseSpacer((listHeaderTopRef.current?.offsetHeight || 0) + (listHeaderExtrasRef.current?.offsetHeight || 0));
             setListHeaderCollapsed(true);
         } else if (listHeaderCollapsed && top < 8) {
             setListHeaderCollapsed(false);
+            setCollapseSpacer(0);
         }
     };
     useEffect(() => { if (!isNarrowViewport) setListHeaderCollapsed(false); }, [isNarrowViewport]);
@@ -990,8 +1017,10 @@ export default function StaffDashboard() {
                     // whole detail view.
                     .catch(() => setExternalRecords([]));
             }
+            return detail;
         } catch (err) {
             console.error('Failed to load request detail:', err);
+            return null;
         }
     };
 
@@ -1144,7 +1173,7 @@ export default function StaffDashboard() {
         { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', count: null },
         { id: 'active', icon: AlertCircle, label: 'Open', count: counts.open },
         { id: 'in_progress', icon: Clock, label: 'In Progress', count: counts.inProgress },
-        { id: 'resolved', icon: CheckCircle, label: 'Completed', count: counts.closed },
+        { id: 'resolved', icon: CheckCircle, label: 'Closed', count: counts.closed },
         { id: 'statistics', icon: BarChart3, label: 'Statistics', count: null },
     ];
 
@@ -1157,11 +1186,14 @@ export default function StaffDashboard() {
         const myActive = myRequests.filter(r => r.status === 'open').length;
         const myInProgress = myRequests.filter(r => r.status === 'in_progress').length;
 
-        // Department requests - filter by user's department IDs
+        // The same rule as the list's "My Department" button: a member of no
+        // department (common in a small town) sees the whole town's queue.
+        // The card used to count only department matches -- 0 -- while the
+        // button it leads to said 10.
         const userDeptIds = user?.departments?.map(d => d.id) || [];
-        const deptRequests = allRequests.filter(r =>
-            userDeptIds.includes(r.assigned_department_id as number)
-        );
+        const deptRequests = userDeptIds.length
+            ? allRequests.filter(r => userDeptIds.includes(r.assigned_department_id as number))
+            : allRequests;
         const deptActive = deptRequests.filter(r => r.status === 'open').length;
 
         return {
@@ -1437,7 +1469,7 @@ export default function StaffDashboard() {
                         This is chrome, not the page heading, so it is now a
                         plain label and the real h1 lives below, once, for
                         every view and every viewport. */}
-                    <span className="font-semibold text-white">Staff Dashboard</span>
+                    <span className="font-semibold text-white">{viewName}</span>
                     <div className="w-10" aria-hidden="true" />
                 </header>
 
@@ -1484,7 +1516,7 @@ export default function StaffDashboard() {
                         {/* Stats Cards - Clickable */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                             <button
-                                onClick={() => setCurrentView('active')}
+                                onClick={() => { setFilterAssignment('me'); setCurrentView('active'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-primary-500/30 hover:border-primary-500/60 cursor-pointer transition-colors">
@@ -1493,7 +1525,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => setCurrentView('active')}
+                                onClick={() => { setFilterAssignment('department'); setCurrentView('active'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-blue-500/30 hover:border-blue-500/60 cursor-pointer transition-colors">
@@ -1502,7 +1534,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => setCurrentView('active')}
+                                onClick={() => { setFilterAssignment('all'); setCurrentView('active'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-red-500/30 hover:border-red-500/60 cursor-pointer transition-colors">
@@ -1511,7 +1543,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => setCurrentView('in_progress')}
+                                onClick={() => { setFilterAssignment('all'); setCurrentView('in_progress'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-amber-500/30 hover:border-amber-500/60 cursor-pointer transition-colors">
@@ -2354,7 +2386,7 @@ export default function StaffDashboard() {
                                 <div ref={listHeaderTopRef} className={listHeaderCollapsed ? 'hidden' : 'space-y-3'}>
                                 <div className="flex items-center justify-between">
                                     <h2 className="text-lg font-semibold text-white">
-                                        Incidents{' '}
+                                        {viewName}{' '}
                                         {/* The visible half of the fix above: the count
                                             has to exist on the page for a screen reader
                                             to be able to go back and re-read it, and for
@@ -2453,7 +2485,7 @@ export default function StaffDashboard() {
                                         className="w-full flex items-center justify-between gap-2 px-1 text-xs text-white/60 hover:text-white"
                                         aria-expanded={false}
                                     >
-                                        <span className="tabular-nums">{isLoading ? '…' : sortedRequests.length} incidents</span>
+                                        <span className="tabular-nums"><span className="font-semibold text-white">{viewName}</span> · {isLoading ? '…' : sortedRequests.length}</span>
                                         <span className="inline-flex items-center gap-1.5">
                                             <Search className="w-3.5 h-3.5" aria-hidden="true" />
                                             Search &amp; filters{activePanelFilters || searchQuery ? ` (${activePanelFilters + (searchQuery ? 1 : 0)} on)` : ''}
@@ -2609,7 +2641,8 @@ export default function StaffDashboard() {
                             </div>
 
                             {/* Request List */}
-                            <div className="flex-1 overflow-auto overscroll-contain" onScroll={onListScroll}>
+                            <div className="flex-1 overflow-auto overscroll-contain" onScroll={onListScroll}
+                                style={listHeaderCollapsed && collapseSpacer ? { paddingBottom: collapseSpacer } : undefined}>
                                 {isLoading ? (
                                     <div className="flex justify-center py-12">
                                         <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />

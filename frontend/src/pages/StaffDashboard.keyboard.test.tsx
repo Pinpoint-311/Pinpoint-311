@@ -211,13 +211,13 @@ describe('the request list', () => {
         await openQueue(user);
 
         // The count has to be on the page, not only spoken, so it can be re-read.
-        expect(screen.getByRole('heading', { name: /Incidents \(2\)/ })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: /^Open \(2\)/ })).toBeTruthy();
 
         await user.click(screen.getByRole('textbox', { name: /Search requests/ }));
         await user.keyboard('pothole');
 
         await waitFor(() => {
-            expect(screen.getByRole('heading', { name: /Incidents \(1\)/ })).toBeTruthy();
+            expect(screen.getByRole('heading', { name: /^Open \(1\)/ })).toBeTruthy();
         });
         await waitFor(() => {
             expect(politeRegion().textContent).toMatch(/1 incident matches the current filters/);

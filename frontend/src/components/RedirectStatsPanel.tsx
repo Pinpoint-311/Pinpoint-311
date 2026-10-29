@@ -65,7 +65,9 @@ function Tile({ label, tone, children, footer, aside }: {
     const labelColor = tone === 'amber' ? 'text-amber-200' : tone === 'emerald' ? 'text-emerald-200' : 'text-white/60';
     return (
         <div className={`border rounded-xl p-3 sm:p-4 ${box}`}>
-            <div className="flex items-start justify-between gap-2">
+            {/* Side by side from sm up; on a phone the tile is ~165px wide and
+                a 112px trend line sat on top of the number, so it goes under. */}
+            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
                 <div className="min-w-0">
                     <div className={`text-[10px] sm:text-xs font-medium uppercase tracking-wider ${labelColor}`}>{label}</div>
                     <div className="text-2xl font-bold text-white mt-1 tabular-nums">{children}</div>
@@ -89,7 +91,7 @@ function Sparkline({ stats }: { stats: RedirectStatistics }) {
     const pts = weeks.map((w, i) => [(i / (weeks.length - 1)) * W, H - 3 - (w.count / max) * (H - 8)] as const);
     const summary = weeks.map(w => `week of ${shortDate(w.week)}: ${w.count}`).join(', ');
     return (
-        <div className="w-28 shrink-0">
+        <div className="w-full sm:w-28 shrink-0">
             <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-9" role="img" aria-label={`Redirects each week, ${summary}`}>
                 <polyline fill="none" stroke="#fcd34d" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
                     points={pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} />
@@ -391,8 +393,11 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter, boundary 
     return (
         <section aria-labelledby="redirects-heading" className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-xl p-4 sm:p-6 space-y-4">
             <header className="flex items-start justify-between gap-3 flex-wrap">
+                {/* flex: 1 1 16rem, so on a phone the title takes the row and the
+                    period and Export controls wrap underneath. With flex-1 (a
+                    zero basis) the title shrank to one word per line instead. */}
                 <button type="button" onClick={toggle} aria-expanded={open} aria-controls={open ? bodyId : undefined}
-                    className="group flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60">
+                    className="group flex items-center gap-3 min-w-0 flex-[1_1_16rem] text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/60">
                     <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
                         <Signpost className="w-4 h-4 text-amber-300" aria-hidden="true" />
                     </div>
@@ -414,7 +419,7 @@ export default function RedirectStatsPanel({ mapConfig, defaultCenter, boundary 
                     </div>
                 </button>
                 {open && (
-                <div className="flex items-center gap-2 relative">
+                <div className="flex flex-wrap items-center gap-2 relative">
                     <div role="group" aria-label="Period" className="inline-flex rounded-lg border border-white/15 bg-white/5 p-0.5">
                         {PERIODS.map(p => (
                             <button key={p} type="button" onClick={() => setDays(p)} aria-pressed={days === p}

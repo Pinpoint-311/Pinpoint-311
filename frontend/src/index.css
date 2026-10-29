@@ -1222,3 +1222,15 @@ html.rtl [data-no-translate] {
 @media (prefers-reduced-motion: reduce) {
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* Tapping a field on an iPhone zooms the page in when the field's text is
+   under 16px, and it stays zoomed after the keyboard closes. Every search box,
+   filter and form field here used 14px. On touch screens they are 16px; pinch
+   zoom stays available (index.html deliberately does not set maximum-scale). */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}

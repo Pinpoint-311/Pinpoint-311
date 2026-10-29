@@ -42,7 +42,7 @@ BRAND = os.environ.get("PREVIEW_BRAND", "#3f5b9c")
 LOGO = os.environ.get("PREVIEW_LOGO") or None  # an https URL previews the seal slot
 PORTAL = os.environ.get("PREVIEW_PORTAL", "https://311.mapleridge.gov")
 DATES = ["Oct 28", "Oct 29", "Oct 30"]
-STAFF_LINK = f"{PORTAL}/staff#request/SR-2026-0184"
+STAFF_LINK = f"{PORTAL}/staff#active/request/SR-2026-0184"
 
 
 def samples():

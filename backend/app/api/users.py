@@ -473,20 +473,24 @@ async def update_my_notification_preferences(
     current_user: User = Depends(get_current_staff)
 ):
     """Update current user's notification preferences"""
-    # Get current preferences or initialize empty
-    current_prefs = current_user.notification_preferences or {}
-    
+    # A NEW dict. Changing the stored one in place and assigning it back is
+    # the same object to SQLAlchemy, whose plain JSON column does not track
+    # mutation -- so every save after the first wrote nothing, and the
+    # toggles were back where they were on the next visit.
+    current_prefs = dict(current_user.notification_preferences or {})
+
     # Update only the fields that were provided
     update_data = prefs.model_dump(exclude_unset=True, exclude={"phone"})
     for key, value in update_data.items():
         if value is not None:
             current_prefs[key] = value
-    
+
     current_user.notification_preferences = current_prefs
-    
-    # Update phone if provided
-    if prefs.phone is not None:
-        current_user.phone = prefs.phone
+
+    # The phone when it was sent at all; an empty value clears it (it used to
+    # be impossible to remove a number once entered).
+    if "phone" in prefs.model_fields_set:
+        current_user.phone = (prefs.phone or "").strip() or None
     
     await db.commit()
     await db.refresh(current_user)
