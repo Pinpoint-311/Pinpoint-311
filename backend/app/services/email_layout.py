@@ -768,7 +768,8 @@ def _dark_css(head_deep: str = "#1e1b4b", head_mid: str = "#312e81", accent: str
         background-image:linear-gradient(135deg,{head_deep} 0%,{head_mid} 50%,{head_deep} 100%) !important; }}
       {p} .es-town, {p} .es-town span {{ color:#ffffff !important; }}
       {p} .es-on {{ background-color:{accent} !important; }}
-      {p} .es-off {{ background-color:#3a3f5c !important; }}
+      {p} .es-off {{ background-color:#5b6180 !important; }}
+      {p} .es-ring {{ background-color:{DARK['panel']} !important; border-color:#7a80a0 !important; }}
 """
 
     rules.append("@media (prefers-color-scheme: dark) {" + block("") + brand("") + "}")
@@ -816,12 +817,14 @@ def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
     if step is None:
         return ""
     names, dates = h["steps"], h.get("dates") or []
-    off = "#dfe2f1"
+    # Steps not reached yet: a hollow ring and a mid-grey line. A light grey
+    # fill on the light panel all but disappeared.
+    off = "#7f86a6"  # 3.3:1 on the panel, the contrast a graphic needs (WCAG 1.4.11)
     end = "left" if rtl else "right"
     rows = []
     for i, name in enumerate(names):
         reached = i <= step
-        dot = accent if reached else off
+        dot = accent if reached else LIGHT["panel"]
         line = accent if i < step else off
         stem = ""
         if i < len(names) - 1:
@@ -837,7 +840,8 @@ def _timeline_html(h: Dict[str, Any], accent: str, rtl: bool) -> str:
             '<tr>'
             f'<td width="12" valign="top" style="width:12px;padding-top:5px;">'
             f'<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
-            f'<td class="{"es-on" if reached else "es-off"}" width="10" height="10" bgcolor="{dot}" style="width:10px;height:10px;'
+            f'<td class="{"es-on" if reached else "es-ring"}" width="{10 if reached else 6}" height="{10 if reached else 6}" bgcolor="{dot}" '
+            f'style="width:{10 if reached else 6}px;height:{10 if reached else 6}px;{"" if reached else f"border:2px solid {off};"}'
             f'background-color:{dot};color:{dot};border-radius:5px;font-size:0;line-height:0;">&nbsp;</td>'
             f'</tr></table>{stem}</td>'
             f'<td valign="top" style="padding-{"right" if rtl else "left"}:12px;">'
