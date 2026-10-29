@@ -178,7 +178,7 @@ def samples():
             L.button("View all requests", f"{PORTAL}/staff"),
         ],
         footer_lines=[f"You're receiving this because you're staff at {TOWN}.",
-                      f"Manage notification preferences: {PORTAL}/staff/settings"])))
+                      f"Manage notification preferences: {PORTAL}/staff#notifications"])))
 
     out.append(("admin-health-escalation", "Admin: proactive health alert", L.build_email(
         subject=f"[Critical] {TOWN} - 2 system check(s) need attention",
@@ -323,7 +323,7 @@ def samples():
                         L.button("Alle offenen Serviceanfragen im Mitarbeiterbereich anzeigen",
                                  f"{PORTAL}/staff"),
                         L.link("Benachrichtigungseinstellungen verwalten",
-                               f"{PORTAL}/staff/settings"),
+                               f"{PORTAL}/staff#notifications"),
                     ],
                     footer_lines=["Sie erhalten diese Nachricht, weil Sie Mitarbeiterin "
                                   "oder Mitarbeiter der Gemeindeverwaltung sind."],

@@ -162,6 +162,15 @@ export default function StaffDashboard() {
          * the jump silently did nothing. Switching to a list view when we are
          * on one of the two non-list views makes the destination real, and
          * keeps title and view telling the same story. */
+        // #notifications opens the notification settings: the address the
+        // weekly digest links to. They are a dialog, so there was no page to
+        // send anyone to, and the email pointed at /staff/settings, which
+        // does not exist.
+        if (parts[0] === 'notifications') {
+            setShowNotificationSettings(true);
+            return;
+        }
+
         if (parts[0] === 'detail' && parts[1]) {
             setCurrentView(v => (v === 'dashboard' || v === 'statistics') ? 'active' : v);
             loadRequestDetail(parts[1]);
@@ -4392,7 +4401,13 @@ export default function StaffDashboard() {
             {/* Notification Settings Modal */}
             <NotificationSettings
                 isOpen={showNotificationSettings}
-                onClose={() => setShowNotificationSettings(false)}
+                onClose={() => {
+                    setShowNotificationSettings(false);
+                    // Leave the deep link behind, so a reload does not reopen it.
+                    if (window.location.hash === '#notifications') {
+                        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                    }
+                }}
                 userName={user?.full_name || user?.username || 'User'}
             />
             {/* Manual intake — call taker / walk-in / email */}

@@ -1791,7 +1791,7 @@ def send_weekly_digest():
                     ],
                     footer_lines=[
                         f"You're receiving this because you're staff at {township_name}.",
-                        f"Manage notification preferences: {portal_url}/staff/settings",
+                        f"Manage notification preferences: {portal_url}/staff#notifications",
                     ],
                 )
 
