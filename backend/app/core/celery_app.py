@@ -233,10 +233,12 @@ celery_app.conf.update(
             "task": "app.tasks.integrations.sync_integration_assets",
             "schedule": crontab(hour=5, minute=0)
         },
-        # Weekly staff digest emails on Mondays at 8:00 AM UTC
+        # Weekly staff digest: asked hourly, sent Monday 7:00 in the town's
+        # own time zone (send_weekly_digest decides). Monday 08:00 UTC was 4am
+        # in New Jersey.
         "weekly-staff-digest": {
             "task": "app.tasks.service_requests.send_weekly_digest",
-            "schedule": crontab(hour=8, minute=0, day_of_week="monday")
+            "schedule": crontab(minute=5)
         },
         # Storage hygiene that used to be two buttons on the setup page. Both
         # verify before they change anything and are no-ops with nothing to do,

@@ -773,7 +773,13 @@ def _dark_css(head_deep: str = "#1e1b4b", head_mid: str = "#312e81", accent: str
 """
 
     rules.append("@media (prefers-color-scheme: dark) {" + block("") + brand("") + "}")
-    rules.append(block("[data-ogsc]") + brand("[data-ogsc]") + brand("[data-ogsb]"))
+    # Outlook's apps (iOS, Android, outlook.com) apply their own dark mode and
+    # mark what they repainted: data-ogsc on text they recoloured, data-ogsb
+    # on backgrounds. Only data-ogsc was covered here, so Outlook's own mid
+    # grey stayed on the page, the card and the panels. Both markers now
+    # restate the whole dark palette.
+    rules.append(block("[data-ogsc]") + brand("[data-ogsc]")
+                 + block("[data-ogsb]") + brand("[data-ogsb]"))
     rules.append("""
       u + .body .es-gm-screen { background:#000; mix-blend-mode:screen; }
       u + .body .es-gm-diff { background:#000; mix-blend-mode:difference; }

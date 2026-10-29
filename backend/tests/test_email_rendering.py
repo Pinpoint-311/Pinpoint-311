@@ -763,5 +763,19 @@ def test_dark_mode_keeps_the_header_and_timeline_colours():
     dark = html[html.index("prefers-color-scheme: dark"):]
     assert ".es-head" in dark and ".es-on" in dark and ".es-off" in dark
     assert "[data-ogsb] .es-head" in html
+    # Outlook marks repainted backgrounds with data-ogsb; the page, card and
+    # panels need the dark palette there too, or Outlook's grey stays.
+    for cls in (".es-page", ".es-card", ".es-panel"):
+        assert f"[data-ogsb] {cls}" in html, cls
     assert 'class="es-gm-screen"' in html and "u + .body .es-gm-diff" in html
     assert 'class="es-page body"' in html
+
+
+def test_the_digest_goes_out_monday_7am_in_the_towns_clock():
+    from datetime import datetime, timezone
+    from app.tasks.service_requests import digest_due
+    ny = "America/New_York"
+    assert digest_due(datetime(2026, 11, 2, 12, 5, tzinfo=timezone.utc), ny)      # Mon 7:05 EST
+    assert digest_due(datetime(2026, 10, 26, 11, 5, tzinfo=timezone.utc), ny)     # Mon 7:05 EDT
+    assert not digest_due(datetime(2026, 10, 26, 8, 0, tzinfo=timezone.utc), ny)  # Mon 4:00 EDT, the old time
+    assert not digest_due(datetime(2026, 10, 27, 11, 5, tzinfo=timezone.utc), ny) # Tuesday

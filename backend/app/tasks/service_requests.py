@@ -1602,12 +1602,27 @@ def cleanup_expired_backups():
         return {"status": "error", "error": str(e)}
 
 
+# When the digest arrives: Monday at 7:00 in the town's own clock, as staff
+# plan the week. It used to be Monday 08:00 UTC -- 4am in New Jersey.
+DIGEST_WEEKDAY = 0  # Monday
+DIGEST_HOUR = 7
+
+
+def digest_due(now_utc, timezone_name=None) -> bool:
+    """Is it the digest hour in the town's time zone? Beat asks every hour,
+    so this follows daylight saving and any town's zone."""
+    from app.services.town_time import to_town
+    local = to_town(now_utc, timezone_name)
+    return local.weekday() == DIGEST_WEEKDAY and local.hour == DIGEST_HOUR
+
+
 @celery_app.task
-def send_weekly_digest():
+def send_weekly_digest(force: bool = False):
     """
     Send weekly digest email to staff with summary of open requests.
-    
-    Should be scheduled to run weekly via Celery Beat (Monday mornings).
+
+    Beat runs this hourly; it sends only at DIGEST_HOUR on DIGEST_WEEKDAY in
+    the town's time zone, unless `force` (a manual send).
     Respects individual staff notification preferences.
     """
     import logging
@@ -1619,11 +1634,14 @@ def send_weekly_digest():
         from app.models import User, SystemSettings, Department, user_departments
         
         async with SessionLocal() as db:
-            await configure_notifications(db)
-            
             # Get system settings for branding
             settings_result = await db.execute(select(SystemSettings).order_by(SystemSettings.id).limit(1))
             settings = settings_result.scalar_one_or_none()
+
+            if not force and not digest_due(datetime.now(timezone.utc), getattr(settings, "timezone", None)):
+                return {"status": "skipped", "reason": "not the digest hour in the town's time zone"}
+
+            await configure_notifications(db)
             
             township_name = settings.township_name if settings else "Your Township"
             logo_url = settings.logo_url if settings else None
