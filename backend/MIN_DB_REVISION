@@ -17,7 +17,11 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is b8d0f2a4c6e9 (resident_phone_index) -- one nullable column and its
+# Head is c0e2a4b6d8f1 (partner_sharing) -- two boolean columns with server
+# defaults (open311_settings.share_with_partners, open311_api_keys.can_read_shared).
+# Expand: the floor is its parent, b8d0f2a4c6e9.
+#
+# Before that, head was b8d0f2a4c6e9 (resident_phone_index) -- one nullable column and its
 # index on service_requests. Expand: the floor is its parent, a7c9e1b3d5f8.
 #
 # Before that, head was a7c9e1b3d5f8 (redirect_visits) -- four columns on blocked_request_log,
@@ -82,4 +86,4 @@
 # contract migrations (retire_hard_delete, drop_dead_documents_pushed_flag, the
 # NOT NULL on retention state) that this build genuinely cannot start against --
 # so the declared floor was claiming compatibility the image does not have.
-a7c9e1b3d5f8
+b8d0f2a4c6e9

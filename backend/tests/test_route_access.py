@@ -50,6 +50,9 @@ EXPECTED_PUBLIC = {
     ('GET', '/api/map-layers/{layer_id}/public-outlines'),
     ('GET', '/api/open311/v2/discovery.json'),
     ('GET', '/api/open311/v2/discovery.xml'),
+    # Partner list: no login dependency, but a key with can_read_shared and the
+    # town's share_with_partners switch are both checked in the handler (401/403).
+    ('GET', '/api/open311/v2/partner/requests'),
     ('GET', '/api/open311/v2/public/requests'),
     ('GET', '/api/open311/v2/public/requests/{request_id}'),
     ('GET', '/api/open311/v2/public/requests/{request_id}/audit-log'),

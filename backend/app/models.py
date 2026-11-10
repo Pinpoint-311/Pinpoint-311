@@ -1807,6 +1807,10 @@ class Open311ApiKey(Base):
     last_used_at = Column(DateTime(timezone=True), nullable=True)
     revoked_at = Column(DateTime(timezone=True), nullable=True)
     revoked_by = Column(String(100), nullable=True)
+    # May this key list the town's shared reports (GET partner/requests)? Off
+    # for every key unless the admin who issues it says so; a key that only
+    # files reports cannot read anything.
+    can_read_shared = Column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class Open311Settings(Base):
@@ -1826,6 +1830,10 @@ class Open311Settings(Base):
     # When set, a jurisdiction_id sent by a client must equal it. NULL accepts
     # any (or none), which is what a single-jurisdiction deployment needs.
     jurisdiction_id = Column(String(100), nullable=True)
+    # Whether partners holding a read key (a county front door, a regional
+    # dashboard) may list this town's public reports. The town's choice, OFF
+    # by default; turning it off takes effect on the partner's next request.
+    share_with_partners = Column(Boolean, nullable=False, default=False, server_default="false")
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     updated_by = Column(String(100), nullable=True)
 

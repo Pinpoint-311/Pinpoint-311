@@ -20,7 +20,7 @@ window is only for discovering new records to import, because it filters on
 when a request was filed.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import parse_qs
 
 import httpx
@@ -398,7 +398,9 @@ async def test_a_vendor_side_status_change_comes_back_on_the_poll(server):
         {**REMOTE_RECORD, "service_request_id": "638345", "status": "open",
          "updated_datetime": "2026-08-07T17:00:00Z"},
     ])})
-    since = datetime(2026, 8, 7, 12, 0, tzinfo=timezone.utc)
+    # Relative to today: the client clamps a window older than its lookback, so a
+    # fixed date here turned into a failure once the calendar moved past it.
+    since = (datetime.now(timezone.utc) - timedelta(days=5)).replace(microsecond=0)
     records = await tyler().pull_updates(since=since)
 
     assert [r.external_id for r in records] == ["638344", "638345"]

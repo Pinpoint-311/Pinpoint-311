@@ -1918,7 +1918,7 @@ class ApiClient {
         return this.request<Open311ApiKey[]>('/open311/v2/admin/keys');
     }
 
-    async createOpen311Key(data: { name: string; contact_email: string; rate_limit_per_minute?: number | null }): Promise<Open311ApiKeyCreated> {
+    async createOpen311Key(data: { name: string; contact_email: string; rate_limit_per_minute?: number | null; can_read_shared?: boolean }): Promise<Open311ApiKeyCreated> {
         return this.request<Open311ApiKeyCreated>('/open311/v2/admin/keys', {
             method: 'POST',
             body: JSON.stringify(data),
@@ -1933,7 +1933,7 @@ class ApiClient {
         return this.request<Open311Settings>('/open311/v2/admin/settings');
     }
 
-    async updateOpen311Settings(data: { allow_anonymous_submissions?: boolean; jurisdiction_id?: string }): Promise<Open311Settings> {
+    async updateOpen311Settings(data: { allow_anonymous_submissions?: boolean; jurisdiction_id?: string; share_with_partners?: boolean }): Promise<Open311Settings> {
         return this.request<Open311Settings>('/open311/v2/admin/settings', {
             method: 'PUT',
             body: JSON.stringify(data),
@@ -2406,6 +2406,8 @@ export interface Open311ApiKey {
     last_used_at: string | null;
     revoked_at: string | null;
     revoked_by: string | null;
+    /** May also list the town's shared reports (partner/requests). */
+    can_read_shared?: boolean;
     status: 'active' | 'revoked';
 }
 
@@ -2419,6 +2421,8 @@ export interface Open311Settings {
     jurisdiction_id: string | null;
     anonymous_rate_limit: string;
     default_key_rate_limit_per_minute: number;
+    /** Partners holding a read key may list this town's public reports. */
+    share_with_partners?: boolean;
 }
 
 export const api = new ApiClient();

@@ -131,6 +131,7 @@ def reset_limits() -> None:
 class Open311Config:
     allow_anonymous_submissions: bool = False
     jurisdiction_id: Optional[str] = None
+    share_with_partners: bool = False
 
 
 async def read_settings(db) -> Open311Config:
@@ -147,13 +148,14 @@ async def read_settings(db) -> Open311Config:
             await db.execute(select(Open311Settings).order_by(Open311Settings.id).limit(1))
         ).scalar_one_or_none()
     except Exception as exc:
-        logger.error("Open311 settings read failed; treating anonymous submissions as off: %s", exc)
+        logger.error("Open311 settings read failed; treating anonymous submissions and sharing as off: %s", exc)
         return Open311Config()
     if row is None:
         return Open311Config()
     return Open311Config(
         allow_anonymous_submissions=bool(row.allow_anonymous_submissions),
         jurisdiction_id=(row.jurisdiction_id or "").strip() or None,
+        share_with_partners=bool(getattr(row, "share_with_partners", False)),
     )
 
 

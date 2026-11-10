@@ -30,6 +30,9 @@ export default function Open311ApiKeys() {
     const nameId = useId();
     const contactId = useId();
     const anonDescId = useId();
+    const shareDescId = useId();
+    const readId = useId();
+    const [canRead, setCanRead] = useState(false);
     const [keys, setKeys] = useState<Open311ApiKey[]>([]);
     const [settings, setSettings] = useState<Open311Settings | null>(null);
     const [loading, setLoading] = useState(true);
@@ -63,11 +66,12 @@ export default function Open311ApiKeys() {
         setCreating(true);
         setError(null);
         try {
-            const result = await api.createOpen311Key({ name: name.trim(), contact_email: contact.trim() });
+            const result = await api.createOpen311Key({ name: name.trim(), contact_email: contact.trim(), can_read_shared: canRead });
             setCreated(result);
             setCopied(false);
             setName('');
             setContact('');
+            setCanRead(false);
             // The list gets the metadata only; the key itself stays in `created`.
             const { api_key: _omit, ...listed } = result;
             void _omit;
@@ -134,6 +138,32 @@ export default function Open311ApiKeys() {
         }
     };
 
+    /* Sharing with partners: a county front door or regional dashboard
+       holding a read key can list this town's public reports (no names,
+       emails, phones, notes or photos). The town's choice, off by default. */
+    const toggleSharing = async () => {
+        if (!settings) return;
+        const next = !settings.share_with_partners;
+        if (next) {
+            const ok = await dialog.confirm({
+                title: 'Share reports with partners?',
+                message: 'Partners you have given a read key, such as a county front door, will be able to list your public reports: category, status, dates, location and department. Never names, emails, phone numbers, staff notes or photos. You can turn this off at any time.',
+                variant: 'warning',
+                confirmText: 'Share',
+            });
+            if (!ok) return;
+        }
+        setSavingSetting(true);
+        setError(null);
+        try {
+            setSettings(await api.updateOpen311Settings({ share_with_partners: next }));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Could not save the setting');
+        } finally {
+            setSavingSetting(false);
+        }
+    };
+
     const active = keys.filter(k => k.status === 'active').length;
 
     return (
@@ -147,7 +177,8 @@ export default function Open311ApiKeys() {
             <div className="space-y-6">
                 <p className="text-sm text-white/60">
                     Outside apps need a key to file reports through <code className="text-white/80">POST /api/open311/v2/requests.json</code>.
-                    Reading reports needs no key. Your own report form never uses one.
+                    Reading public reports needs no key; a partner reading your shared list needs a key that can read it, and sharing turned on.
+                    Your own report form never uses one.
                 </p>
 
                 {error && (
@@ -204,6 +235,19 @@ export default function Open311ApiKeys() {
                             onChange={e => setContact(e.target.value)}
                         />
                     </div>
+                    <label htmlFor={readId} className="md:col-span-3 order-last flex items-start gap-2 text-sm text-white/70 cursor-pointer">
+                        <input
+                            id={readId}
+                            type="checkbox"
+                            className="mt-0.5 h-4 w-4 accent-indigo-400"
+                            checked={canRead}
+                            onChange={e => setCanRead(e.target.checked)}
+                        />
+                        <span>
+                            Can also read your shared reports
+                            <span className="block text-xs text-white/50">For a county or regional partner. Only works while sharing is on below.</span>
+                        </span>
+                    </label>
                     <button type="submit" className="btn-outline btn-outline-md" disabled={creating || !name.trim() || !contact.trim()}>
                         {creating ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <KeyRound className="w-4 h-4" aria-hidden="true" />}
                         <span>Create key</span>
@@ -244,6 +288,9 @@ export default function Open311ApiKeys() {
                                             {k.status === 'active'
                                                 ? <Chip tone="success">Active</Chip>
                                                 : <Chip tone="neutral">Revoked</Chip>}
+                                            {k.can_read_shared && k.status === 'active' && (
+                                                <span className="ml-1"><Chip tone="info">Reads shared</Chip></span>
+                                            )}
                                         </td>
                                         <td className="py-2 text-right">
                                             {k.status === 'active' && (
@@ -291,6 +338,40 @@ export default function Open311ApiKeys() {
                                 <div
                                     className="bg-white rounded-full shadow transition-all duration-200"
                                     style={{ width: '20px', height: '20px', marginLeft: settings.allow_anonymous_submissions ? '20px' : '0px' }}
+                                />
+                            </div>
+                        </button>
+                    </div>
+                )}
+
+                {settings && (
+                    <div className="flex items-start justify-between gap-4 rounded-lg bg-white/5 p-4">
+                        <div>
+                            <div className="text-sm font-medium text-white">Share reports with partners</div>
+                            <p id={shareDescId} className="text-xs text-white/50 mt-1">
+                                {settings.share_with_partners
+                                    ? 'On: partners with a read key (for example a county front door) can list your public reports. '
+                                    : 'Off: no partner can list your reports, whatever key they hold. '}
+                                Never names, emails, phone numbers, staff notes or photos. Changes are recorded in the audit log.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={!!settings.share_with_partners}
+                            aria-label="Share reports with partners"
+                            aria-describedby={shareDescId}
+                            disabled={savingSetting}
+                            onClick={toggleSharing}
+                            className={`shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 ${savingSetting ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                        >
+                            <div
+                                className={`flex items-center rounded-full p-[2px] transition-colors duration-200 ${settings.share_with_partners ? 'bg-primary-500' : 'bg-slate-600'}`}
+                                style={{ width: '44px', height: '24px' }}
+                            >
+                                <div
+                                    className="bg-white rounded-full shadow transition-all duration-200"
+                                    style={{ width: '20px', height: '20px', marginLeft: settings.share_with_partners ? '20px' : '0px' }}
                                 />
                             </div>
                         </button>

@@ -3,7 +3,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import re
 import uuid
 import logging
 
@@ -2667,7 +2668,7 @@ _SPEC_FIELD_MAX = {
     "service_code": 50, "first_name": 100, "last_name": 100, "phone": 40, "email": 254,
     "address_string": 500, "address_id": 100, "zipcode": 20, "device_id": 200,
     "account_id": 200, "jurisdiction_id": 100, "api_key": 128, "lat": 40, "long": 40,
-    "description": 4000,
+    "description": 4000, "preferred_language": 10,
 }
 _ATTRIBUTE_VALUE_MAX = 1000
 
@@ -2863,6 +2864,11 @@ async def create_request_open311(request: Request, db: AsyncSession = Depends(ge
     account_id = _first(fields, "account_id")
     _first(fields, "device_id")  # accepted and length-checked; not stored (see docs/API.md)
     media = [m.strip() for m in (fields.get("media_url") or []) if m and m.strip()][:3]
+    # The resident's language, so the confirmation and updates are in it. A
+    # front door filing on a resident's behalf knows it; without it, English.
+    language = (_first(fields, "preferred_language") or "en").lower()
+    if not re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{2,8})?", language):
+        raise HTTPException(status_code=400, detail="preferred_language must be a language code such as en or es")
 
     try:
         request_data = _Open311RequestCreate(
@@ -2878,6 +2884,7 @@ async def create_request_open311(request: Request, db: AsyncSession = Depends(ge
             media_urls=media,
             custom_fields=custom_fields,
             is_public=True,
+            preferred_language=language,
         )
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=open311_format.validation_text(exc.errors()))
@@ -2959,4 +2966,74 @@ router.include_router(open311_admin.router, prefix="/admin")
 
 # Last, so every GeoReport v2 route declared above is copied in with its
 # spec-error route class.
+# ---------------------------------------------------------------------------
+# Partner sharing: a read-only list of this town's public reports, for a
+# partner the town has chosen to share with (a county front door, a regional
+# dashboard). Two locks, both the town's: the Open311 setting
+# `share_with_partners`, and a key issued with `can_read_shared`. Only what the
+# public listing would show, and no personal data -- no names, emails, phones,
+# notes or photos.
+# ---------------------------------------------------------------------------
+
+PARTNER_DEFAULT_DAYS = 90
+PARTNER_MAX_ROWS = 1000
+
+
+def _partner_record(r) -> dict:
+    department = getattr(r, "assigned_department", None)
+    return {
+        "service_request_id": r.service_request_id,
+        "service_code": r.service_code,
+        "service_name": r.service_name,
+        "status": r.status,
+        "closed_substatus": r.closed_substatus if r.status == "closed" else None,
+        "requested_datetime": open311_format.w3c(r.requested_datetime),
+        "updated_datetime": open311_format.w3c(r.updated_datetime),
+        "closed_datetime": open311_format.w3c(r.closed_datetime),
+        "lat": r.lat,
+        "long": r.long,
+        "address": r.address,
+        "department": department.name if department is not None else None,
+    }
+
+
+@router.get("/partner/requests")
+async def list_partner_requests(
+    request: Request,
+    api_key: Optional[str] = Query(None, max_length=128),
+    since: Optional[datetime] = Query(None, description="Reports filed at or after this time (ISO 8601)."),
+    limit: int = Query(PARTNER_MAX_ROWS, ge=1, le=PARTNER_MAX_ROWS),
+    db: AsyncSession = Depends(get_db),
+):
+    """Public reports, for a partner the town shares with (read key required).
+
+    401 without a valid key, 403 `read_not_permitted` for a key issued only to
+    file reports, 403 `not_shared` while the town has sharing turned off.
+    """
+    from app.services import open311_keys
+    from app.models import SystemSettings
+
+    presented = (api_key or request.headers.get("x-api-key") or "").strip()
+    key = await open311_keys.authenticate(db, presented) if presented else None
+    if key is None:
+        raise HTTPException(status_code=401, detail={"error": "invalid_key"})
+    if not getattr(key, "can_read_shared", False):
+        raise HTTPException(status_code=403, detail={"error": "read_not_permitted"})
+    if not open311_keys.hit_key_limit(key):
+        raise HTTPException(status_code=429, detail={"error": "rate_limited"}, headers={"Retry-After": "60"})
+    config = await open311_keys.read_settings(db)
+    if not config.share_with_partners:
+        raise HTTPException(status_code=403, detail={"error": "not_shared"})
+
+    floor = since or (datetime.now(timezone.utc) - timedelta(days=PARTNER_DEFAULT_DAYS))
+    if floor.tzinfo is None:
+        floor = floor.replace(tzinfo=timezone.utc)
+    query = (await _public_spec_query(db)).where(ServiceRequest.requested_datetime >= floor) \
+        .order_by(ServiceRequest.requested_datetime.desc()).limit(limit)
+    rows = (await db.execute(query)).scalars().all()
+    await open311_keys.touch(db, key)
+    town = (await db.execute(select(SystemSettings.township_name).limit(1))).scalar_one_or_none()
+    return {"sharing": True, "town": town, "requests": [_partner_record(r) for r in rows]}
+
+
 router.include_router(spec_router)

@@ -29,6 +29,9 @@ class Open311KeyCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     contact_email: EmailStr
     rate_limit_per_minute: Optional[int] = Field(None, ge=1, le=600)
+    # Also let this key list the town's shared reports (partner/requests),
+    # e.g. for a county front door. Off unless asked for.
+    can_read_shared: bool = False
 
     @field_validator("name")
     @classmethod
@@ -51,6 +54,7 @@ class Open311KeyResponse(BaseModel):
     last_used_at: Optional[datetime] = None
     revoked_at: Optional[datetime] = None
     revoked_by: Optional[str] = None
+    can_read_shared: bool = False
     status: str
 
 
@@ -64,12 +68,14 @@ class Open311SettingsResponse(BaseModel):
     jurisdiction_id: Optional[str] = None
     anonymous_rate_limit: str
     default_key_rate_limit_per_minute: int
+    share_with_partners: bool = False
 
 
 class Open311SettingsUpdate(BaseModel):
     allow_anonymous_submissions: Optional[bool] = None
     # "" clears it.
     jurisdiction_id: Optional[str] = Field(None, max_length=100)
+    share_with_partners: Optional[bool] = None
 
 
 def _describe(row) -> dict:
@@ -86,6 +92,7 @@ def _describe(row) -> dict:
         "last_used_at": row.last_used_at,
         "revoked_at": row.revoked_at,
         "revoked_by": row.revoked_by,
+        "can_read_shared": bool(getattr(row, "can_read_shared", False)),
         "status": "revoked" if row.revoked_at else "active",
     }
 
@@ -144,6 +151,7 @@ async def create_open311_key(
         key_prefix=prefix,
         key_hash=digest,
         rate_limit_per_minute=body.rate_limit_per_minute,
+        can_read_shared=body.can_read_shared,
         created_by=getattr(admin, "username", None),
     )
     db.add(row)
@@ -152,6 +160,7 @@ async def create_open311_key(
     await _audit(db, request, admin, "open311_api_key_created", {
         "key_id": row.id, "name": row.name, "key_prefix": row.key_prefix,
         "contact_email": row.contact_email, "rate_limit_per_minute": row.rate_limit_per_minute,
+        "can_read_shared": row.can_read_shared,
     })
     return {**_describe(row), "api_key": plaintext}
 
@@ -191,6 +200,7 @@ def _settings_payload(config) -> dict:
         "jurisdiction_id": config.jurisdiction_id,
         "anonymous_rate_limit": open311_keys.ANONYMOUS_LIMIT,
         "default_key_rate_limit_per_minute": open311_keys.DEFAULT_KEY_LIMIT_PER_MINUTE,
+        "share_with_partners": config.share_with_partners,
     }
 
 
@@ -231,6 +241,11 @@ async def update_open311_settings(
         if (row.jurisdiction_id or None) != new_id:
             changes.append(("open311_jurisdiction_changed", {"from": row.jurisdiction_id, "to": new_id}))
             row.jurisdiction_id = new_id
+    if body.share_with_partners is not None and \
+            bool(getattr(row, "share_with_partners", False)) != body.share_with_partners:
+        changes.append(("open311_partner_sharing_changed", {
+            "from": bool(getattr(row, "share_with_partners", False)), "to": body.share_with_partners}))
+        row.share_with_partners = body.share_with_partners
     if changes:
         row.updated_by = getattr(admin, "username", None)
     await db.commit()
