@@ -30,8 +30,9 @@
 <section aria-labelledby="county-h">
   <h1 id="county-h" data-i18n="county_title">Requests across the county</h1>
   <p class="lede" data-i18n="county_intro"></p>
-  <form id="filters" class="card filters" novalidate>
-    <h2 class="h3" data-i18n="filters">Filters</h2>
+  <details id="filters-box" class="card filters filters-box">
+  <summary class="filters-toggle"><h2 class="h3"><span data-i18n="filters">Filters</span> <span id="filters-active" class="muted"></span></h2></summary>
+  <form id="filters" novalidate>
     <fieldset class="towns">
       <legend data-i18n="filter_towns">Towns</legend>
       <div id="town-boxes" class="checks"></div>
@@ -47,6 +48,7 @@
       <button type="submit" class="btn btn-primary" data-i18n="filter_apply">Apply filters</button>
     </div>
   </form>
+  </details>
   <p id="county-status" class="hint" role="status"></p>
   <div id="town-states" class="town-grid"></div>
   <div class="county-layout">

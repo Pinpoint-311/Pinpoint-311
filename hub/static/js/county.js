@@ -2,7 +2,7 @@
 import { api, announce, boot, bootFailed, clear, el, fmtDate, leafletReady, makeMap, state, t } from './common.js';
 
 const $ = (id) => document.getElementById(id);
-const PAGE = 100;
+const PAGE = 25;
 let data = null;
 let loading = false;
 let error = null;
@@ -44,6 +44,8 @@ function writeUrl() {
 }
 
 function renderFilters() {
+  const active = filters.towns.size + ['category', 'status', 'from', 'to'].filter((k) => filters[k]).length;
+  $('filters-active').textContent = active ? t('filters_active', { n: active }) : '';
   const boxes = clear($('town-boxes'));
   for (const m of state.config.members) {
     const id = `town-${m.id}`;
@@ -195,6 +197,8 @@ boot('county', () => {
   if (!started) {
     started = true;
     readUrl();
+    // Open on wide screens; on a phone the filters would push the results a screen down.
+    if (window.matchMedia('(min-width: 640px)').matches) $('filters-box').open = true;
     if (leafletReady()) map = makeMap($('county-map'), state.config);
     if (!map) $('county-map').closest('.map-card').hidden = true;
     $('filters').addEventListener('submit', (e) => {

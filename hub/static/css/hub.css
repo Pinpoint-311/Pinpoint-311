@@ -96,6 +96,11 @@ h1:focus-visible, h2:focus-visible { outline: 3px solid var(--focus); }
   flex: none; color: var(--text-muted); text-decoration: none; padding: 10px 12px; border-radius: 10px;
   min-height: 44px; display: inline-flex; align-items: center; font-size: 0.95rem;
 }
+/* Three tabs fit a 360px phone without scrolling. */
+@media (max-width: 479px) {
+  .site-nav { gap: 0; justify-content: space-between; }
+  .site-nav a { padding: 10px 8px; font-size: 0.88rem; }
+}
 .site-nav a:hover { color: var(--text); background: var(--glass); }
 .site-nav a[aria-current="page"] { color: var(--text); background: var(--glass-strong); font-weight: 600; }
 
@@ -115,6 +120,7 @@ main:focus { outline: none; }
 .alert-ok { background: var(--ok-bg); border-color: #4ade80; }
 .alert p:last-child, .card p:last-child { margin-bottom: 0; }
 .alert ul { margin: 0.25rem 0 0; padding-left: 1.2rem; }
+.alert ul.contacts { padding-left: 0; }
 .who {
   display: flex; gap: 10px; align-items: flex-start; font-weight: 600;
   background: var(--glass-strong); border: 1px solid var(--glass-border); border-radius: var(--radius-sm);
@@ -147,6 +153,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   display: inline-flex; align-items: center; gap: 8px; font-weight: 500; min-height: 44px;
   padding: 6px 12px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--glass); cursor: pointer;
 }
+@media (max-width: 639px) { .check { min-height: 40px; padding: 4px 10px; font-size: 0.9rem; gap: 6px; } }
 .check input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--primary); }
 .choice-row { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 500; }
 .choice-row input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--primary); flex: none; }
@@ -252,7 +259,12 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 
 /* ---- county */
 .filters .grid-4 { display: grid; gap: 0 12px; grid-template-columns: 1fr; }
-.town-grid { display: grid; gap: 8px; grid-template-columns: 1fr; margin-bottom: 16px; }
+.town-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+.filters-toggle { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.filters-toggle::-webkit-details-marker { display: none; }
+.filters-toggle::after { content: "\25BE"; color: var(--text-muted); }
+.filters-box[open] .filters-toggle::after { content: "\25B4"; }
+.filters-toggle .h3 { margin: 0; }
 .town-card { margin: 0; padding: 12px 14px; display: grid; gap: 4px; }
 .town-card .town-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
 .town-card .name { display: flex; align-items: center; gap: 8px; font-weight: 650; }
