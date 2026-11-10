@@ -1,0 +1,105 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "County Route 601",
+    "owner": "C"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -75.0,
+      40.15
+     ],
+     [
+      -74.8,
+      40.15
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "County Route 602",
+    "owner": "C"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -74.95,
+      40.1
+     ],
+     [
+      -74.95,
+      40.3
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "State Highway 29",
+    "owner": "S"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -74.85,
+      40.1
+     ],
+     [
+      -74.85,
+      40.3
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Turnpike",
+    "owner": "HA"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -75.0,
+      40.27
+     ],
+     [
+      -74.8,
+      40.27
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Maple Avenue",
+    "owner": "M"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -75.0,
+      40.12
+     ],
+     [
+      -74.8,
+      40.12
+     ]
+    ]
+   }
+  }
+ ]
+}

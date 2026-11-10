@@ -1,0 +1,100 @@
+{
+  "county": {
+    "name": "Lakemoor County",
+    "short_name": "Lakemoor",
+    "bbox": [-75.02, 40.08, -74.78, 40.32],
+    "center": [40.2, -74.9],
+    "zoom": 12,
+    "demo_banner": "Demonstration site with fictional towns. Reports go to test systems.",
+    "languages": ["en", "es"]
+  },
+  "geodata": {
+    "municipalities_path": "example/municipalities.geojson",
+    "municipality_name_property": "name",
+    "roads_path": "example/roads.geojson",
+    "road_owner_property": "owner",
+    "road_name_property": "name",
+    "road_distance_m": 25
+  },
+  "members": {
+    "lakemoor": {
+      "display_name": "Lakemoor County",
+      "municipality": null,
+      "is_county": true,
+      "base_url": "http://lakemoor-backend:8000",
+      "public_url": "https://lakemoor.example.org",
+      "api_key_env": "HUB_KEY_LAKEMOOR",
+      "color": "#f59e0b",
+      "phone": "555-0100",
+      "road_categories": ["POTHOLE", "ROAD_SIGN", "TRAFFIC_SIGNAL"]
+    },
+    "alder": {
+      "display_name": "Alder Township",
+      "municipality": "Alder Township",
+      "base_url": "http://alder-backend:8000",
+      "public_url": "https://alder.example.org",
+      "api_key_env": "HUB_KEY_ALDER",
+      "color": "#22c55e",
+      "phone": "555-0101",
+      "road_categories": ["pothole", "street_sign"]
+    },
+    "birchfield": {
+      "display_name": "Birchfield Borough",
+      "municipality": "Birchfield Borough",
+      "base_url": "http://birchfield-backend:8000",
+      "public_url": "https://birchfield.example.org",
+      "api_key_env": "HUB_KEY_BIRCHFIELD",
+      "color": "#38bdf8",
+      "phone": "555-0102",
+      "road_categories": ["pothole"]
+    },
+    "dunmore": {
+      "display_name": "Dunmore City",
+      "municipality": "Dunmore City",
+      "base_url": "http://dunmore-backend:8000",
+      "public_url": "https://dunmore.example.org",
+      "api_key_env": "HUB_KEY_DUNMORE",
+      "color": "#e879f9",
+      "phone": "555-0104",
+      "road_categories": ["pothole", "street_sign"]
+    }
+  },
+  "non_members": {
+    "Cedar Ridge Township": {
+      "display_name": "Cedar Ridge Township",
+      "phone": "555-0103",
+      "website": "https://cedarridge.example.org",
+      "tool_name": "Cedar Ridge Online Requests",
+      "tool_url": "https://cedarridge.example.org/requests",
+      "email": "publicworks@cedarridge.example.org",
+      "note": "Public Works answers weekdays 8 am to 4 pm."
+    }
+  },
+  "agencies": {
+    "state_dot": {
+      "name": "State Department of Transportation",
+      "phone": "555-0199",
+      "url": "https://dot.example.gov/report",
+      "note": "State highways are maintained by the state, not the town or county."
+    },
+    "turnpike": {
+      "name": "Turnpike Authority",
+      "phone": "555-0198",
+      "url": "https://turnpike.example.gov/contact",
+      "note": null
+    }
+  },
+  "road_owners": {
+    "C": {
+      "member": "lakemoor",
+      "category_map": {"pothole": "POTHOLE", "street_sign": "ROAD_SIGN"},
+      "default_category": "POTHOLE"
+    },
+    "S": {"agency": "state_dot"},
+    "HA": {"agency": "turnpike"}
+  },
+  "proxy_trusted_cidrs": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
+  "noindex": true,
+  "overview_days": 90,
+  "strings": {}
+}

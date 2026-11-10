@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1e1b4b">
+<title>County view</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="/static/css/hub.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script type="module" src="/static/js/county.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Skip to main content</a>
+<div id="demo-banner" class="demo-banner" role="note" hidden></div>
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">311</span><span class="brand-name" data-i18n="site_title">311</span></a>
+    <div class="lang"><label for="lang-select" class="sr-only" data-i18n="language">Language</label><select id="lang-select"></select></div>
+  </div>
+  <nav class="wrap site-nav" data-i18n-aria-label="nav_label" aria-label="Main">
+    <a href="/" data-nav="report" data-i18n="nav_report">Report a problem</a>
+    <a href="/find" data-nav="find" data-i18n="nav_find">Find my request</a>
+    <a href="/county" data-nav="county" data-i18n="nav_county">County view</a>
+  </nav>
+</header>
+<main id="main" class="wrap" tabindex="-1">
+<section aria-labelledby="county-h">
+  <h1 id="county-h" data-i18n="county_title">Requests across the county</h1>
+  <p class="lede" data-i18n="county_intro"></p>
+  <form id="filters" class="card filters" novalidate>
+    <h2 class="h3" data-i18n="filters">Filters</h2>
+    <fieldset class="towns">
+      <legend data-i18n="filter_towns">Towns</legend>
+      <div id="town-boxes" class="checks"></div>
+    </fieldset>
+    <div class="grid-4">
+      <div class="field"><label for="f-category" data-i18n="filter_category">Category</label><select id="f-category"></select></div>
+      <div class="field"><label for="f-status" data-i18n="filter_status">Status</label><select id="f-status"></select></div>
+      <div class="field"><label for="f-from" data-i18n="filter_from">From</label><input id="f-from" type="date"></div>
+      <div class="field"><label for="f-to" data-i18n="filter_to">To</label><input id="f-to" type="date"></div>
+    </div>
+    <div class="row-end">
+      <button type="button" id="f-reset" class="btn btn-ghost" data-i18n="filter_reset">Reset</button>
+      <button type="submit" class="btn btn-primary" data-i18n="filter_apply">Apply filters</button>
+    </div>
+  </form>
+  <p id="county-status" class="hint" role="status"></p>
+  <div id="town-states" class="town-grid"></div>
+  <div class="county-layout">
+    <div class="card map-card"><div id="county-map" class="map map-tall" role="region" data-i18n-aria-label="county_map" aria-label="Map of requests"></div></div>
+    <div id="counts" class="counts"></div>
+  </div>
+  <section class="card" aria-labelledby="list-h">
+    <h2 id="list-h" data-i18n="list_title">Requests</h2>
+    <div id="req-list"></div>
+  </section>
+</section>
+</main>
+<footer class="site-footer wrap">
+  <p data-i18n="footer">Each report goes to the town or agency responsible.</p>
+  <p class="muted" data-i18n="footer_powered">Powered by Pinpoint 311</p>
+</footer>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

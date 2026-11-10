@@ -1,0 +1,8 @@
+tests/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+config.json
+*.sqlite3*
+requirements-dev.txt
+README.md

@@ -1,0 +1,365 @@
+"""Talking to each member's own Pinpoint 311 over its Open311 (GeoReport v2) API.
+
+- categories: GET services.json + services/{code}.json, cached 5 minutes
+- filing:     POST requests.json, once (never retried: a retry after a timeout
+              could file the same pothole twice)
+- county view: GET partner/requests, cached 60 seconds
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from datetime import datetime, timezone
+from urllib.parse import quote
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+import httpx
+
+from .config import HubConfig
+
+log = logging.getLogger("hub.pinpoint")
+
+TIMEOUT = httpx.Timeout(10.0)
+SERVICES_TTL = 300.0
+PARTNER_TTL = 60.0
+USER_AGENT = "PinpointHub/1.0"
+
+
+class UpstreamError(Exception):
+    """kind: unavailable | misconfigured | not_shared | not_found | bad_response"""
+
+    def __init__(self, kind: str, status: Optional[int] = None):
+        super().__init__(kind)
+        self.kind = kind
+        self.status = status
+
+
+class TTLCache:
+    """Small async cache: one fetch in flight per key; stale value kept for fallback."""
+
+    def __init__(self, ttl: float, clock=time.monotonic):
+        self.ttl = ttl
+        self.clock = clock
+        self.values: Dict[Any, Tuple[float, Any]] = {}
+        self.locks: Dict[Any, asyncio.Lock] = {}
+
+    def fresh(self, key) -> Optional[Any]:
+        hit = self.values.get(key)
+        if hit and self.clock() - hit[0] < self.ttl:
+            return hit[1]
+        return None
+
+    def stale(self, key) -> Optional[Any]:
+        hit = self.values.get(key)
+        return hit[1] if hit else None
+
+    async def get(self, key, fetch: Callable[[], Awaitable[Any]]) -> Any:
+        value = self.fresh(key)
+        if value is not None:
+            return value
+        lock = self.locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            value = self.fresh(key)
+            if value is not None:
+                return value
+            value = await fetch()
+            self.values[key] = (self.clock(), value)
+            return value
+
+    def clear(self) -> None:
+        self.values.clear()
+
+
+def _json(resp: httpx.Response) -> Any:
+    try:
+        return resp.json()
+    except ValueError:
+        return None
+
+
+def _messages(body: Any) -> List[str]:
+    """Error text from either shape: [{"code","description"}] or {"detail": ...}."""
+    out: List[str] = []
+    if isinstance(body, list):
+        for item in body:
+            if isinstance(item, dict) and item.get("description"):
+                out.append(str(item["description"]))
+            elif isinstance(item, str):
+                out.append(item)
+    elif isinstance(body, dict):
+        d = body.get("detail", body)
+        if isinstance(d, str):
+            out.append(d)
+        elif isinstance(d, dict):
+            msg = d.get("message") or d.get("description") or d.get("error")
+            if msg:
+                out.append(str(msg))
+        elif isinstance(d, list):
+            for item in d:
+                if isinstance(item, dict):
+                    out.append(str(item.get("msg") or item.get("description") or "Invalid value"))
+                else:
+                    out.append(str(item))
+    return [m[:500] for m in out[:10]]
+
+
+def _clean_contacts(raw: Any) -> List[Dict[str, Optional[str]]]:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for c in raw[:10]:
+        if not isinstance(c, dict):
+            continue
+        item = {k: (str(c[k])[:300] if c.get(k) not in (None, "") else None)
+                for k in ("name", "phone", "email", "url")}
+        if item["url"] and not item["url"].startswith(("http://", "https://")):
+            item["url"] = None
+        if any(item.values()):
+            out.append(item)
+    return out
+
+
+def parse_redirect(body: Any) -> Dict[str, Any]:
+    """A 409 from Pinpoint: the structured detail if present, else the message list.
+
+    Pinpoint's resident API answers {"detail": {"error": "redirected", ...}}.
+    Its GeoReport v2 route answers [{"code": 409, "description": message,
+    "redirect": {...}}] (1.9.0-rc21+; older builds sent the message alone), so
+    all three are accepted.
+    """
+    detail = body.get("detail") if isinstance(body, dict) else None
+    if detail is None and isinstance(body, list) and body and isinstance(body[0], dict) \
+            and isinstance(body[0].get("redirect"), dict):
+        detail = body[0]["redirect"]
+    if isinstance(detail, dict):
+        return {
+            "jurisdiction": str(detail.get("jurisdiction") or "")[:200] or None,
+            "message": str(detail.get("message") or "")[:1000] or None,
+            "contacts": _clean_contacts(detail.get("contacts")),
+            "road": str(detail.get("road") or "")[:200] or None,
+        }
+    msgs = _messages(body)
+    return {"jurisdiction": None, "message": (msgs[0] if msgs else None), "contacts": [], "road": None}
+
+
+class Pinpoint:
+    def __init__(self, cfg: HubConfig, keys: Dict[str, Optional[str]],
+                 transport: Optional[httpx.AsyncBaseTransport] = None):
+        self.cfg = cfg
+        self.keys = keys
+        self.client = httpx.AsyncClient(timeout=TIMEOUT, transport=transport, follow_redirects=False,
+                                        headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        self.services_cache = TTLCache(SERVICES_TTL)
+        self.partner_cache = TTLCache(PARTNER_TTL)
+        # member -> (when, "ok" | "unreachable" | "error <status>")
+        self.health: Dict[str, Tuple[str, str]] = {}
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
+
+    def _url(self, mid: str, path: str) -> str:
+        return self.cfg.members[mid].base_url + path
+
+    def _mark(self, mid: str, state: str) -> None:
+        self.health[mid] = (datetime.now(timezone.utc).isoformat(timespec="seconds"), state)
+
+    async def _get(self, mid: str, path: str, params: Optional[dict] = None) -> httpx.Response:
+        try:
+            resp = await self.client.get(self._url(mid, path), params=params)
+        except httpx.HTTPError as exc:
+            self._mark(mid, "unreachable")
+            log.warning("member unreachable", extra={"member": mid, "path": path.split("?")[0],
+                                                      "error": type(exc).__name__})
+            raise UpstreamError("unavailable")
+        self._mark(mid, "ok" if resp.status_code < 500 else f"error {resp.status_code}")
+        return resp
+
+    # -- categories --------------------------------------------------------
+    async def services(self, mid: str) -> List[Dict[str, Any]]:
+        try:
+            return await self.services_cache.get(mid, lambda: self._fetch_services(mid))
+        except UpstreamError:
+            stale = self.services_cache.stale(mid)
+            if stale is not None:
+                return stale
+            raise
+
+    async def _fetch_services(self, mid: str) -> List[Dict[str, Any]]:
+        resp = await self._get(mid, "/api/open311/v2/services.json")
+        body = _json(resp)
+        if resp.status_code != 200 or not isinstance(body, list):
+            log.warning("services list failed", extra={"member": mid, "status": resp.status_code})
+            raise UpstreamError("unavailable", resp.status_code)
+        items = []
+        for s in body:
+            if not isinstance(s, dict) or not s.get("service_code"):
+                continue
+            items.append({
+                "service_code": str(s["service_code"]),
+                "service_name": str(s.get("service_name") or s["service_code"]),
+                "description": (str(s["description"]) if s.get("description") else None),
+                "metadata": s.get("metadata", True) is not False,
+                "attributes": [],
+                "location_mode": None,
+            })
+        sem = asyncio.Semaphore(6)
+
+        async def definition(item):
+            if not item["metadata"]:
+                return
+            async with sem:
+                r = await self._get(mid, f"/api/open311/v2/services/{quote(item['service_code'], safe='')}.json")
+                d = _json(r)
+                if r.status_code == 200 and isinstance(d, dict):
+                    item["attributes"] = _clean_attributes(d.get("attributes"))
+                    item["location_mode"] = d.get("location_mode")
+                elif r.status_code >= 500:
+                    raise UpstreamError("unavailable", r.status_code)
+
+        await asyncio.gather(*(definition(i) for i in items))
+        for i in items:
+            i.pop("metadata", None)
+        return items
+
+    async def service(self, mid: str, code: str) -> Optional[Dict[str, Any]]:
+        for s in await self.services(mid):
+            if s["service_code"] == code:
+                return s
+        return None
+
+    # -- filing ------------------------------------------------------------
+    async def submit(self, mid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """POST once. Returns {"outcome": ..., ...}; never raises for upstream trouble."""
+        key = self.keys.get(mid)
+        if not key:
+            log.error("member api key missing", extra={"member": mid, "env": self.cfg.members[mid].api_key_env})
+            return {"outcome": "config_error"}
+        body = {**payload, "api_key": key}
+        started = time.monotonic()
+        try:
+            resp = await self.client.post(self._url(mid, "/api/open311/v2/requests.json"), json=body)
+        except httpx.HTTPError as exc:
+            self._mark(mid, "unreachable")
+            log.warning("submit failed", extra={"member": mid, "error": type(exc).__name__,
+                                                "ms": int((time.monotonic() - started) * 1000)})
+            return {"outcome": "unavailable"}
+        ms = int((time.monotonic() - started) * 1000)
+        status = resp.status_code
+        data = _json(resp)
+        log.info("submit answered", extra={"member": mid, "status": status, "ms": ms})
+        if status in (200, 201):
+            self._mark(mid, "ok")
+            first = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else (
+                data if isinstance(data, dict) else None)
+            srid = first.get("service_request_id") if first else None
+            if not srid:
+                log.error("submit answered without an id", extra={"member": mid, "status": status})
+                return {"outcome": "unavailable", "maybe_filed": True}
+            return {"outcome": "filed", "service_request_id": str(srid)[:100],
+                    "service_notice": (str(first.get("service_notice"))[:500] if first.get("service_notice") else None)}
+        if status == 409:
+            return {"outcome": "redirected", **parse_redirect(data)}
+        if status in (400, 422):
+            return {"outcome": "rejected", "messages": _messages(data) or ["The town's system did not accept this report."]}
+        if status in (401, 403):
+            log.error("member refused the hub's api key", extra={"member": mid, "status": status})
+            return {"outcome": "config_error"}
+        if status == 429:
+            return {"outcome": "busy"}
+        if status >= 500:
+            self._mark(mid, f"error {status}")
+        else:
+            log.error("unexpected submit status", extra={"member": mid, "status": status})
+        return {"outcome": "unavailable"}
+
+    # -- county view -------------------------------------------------------
+    async def partner_requests(self, mid: str, since: str) -> Dict[str, Any]:
+        """{"state": ok|not_shared|unavailable|misconfigured, "requests": [...], "truncated": bool}"""
+        async def fetch():
+            key = self.keys.get(mid)
+            if not key:
+                return {"state": "misconfigured", "requests": []}
+            try:
+                resp = await self._get(mid, "/api/open311/v2/partner/requests",
+                                       params={"api_key": key, "since": since, "limit": 1000})
+            except UpstreamError:
+                return {"state": "unavailable", "requests": []}
+            data = _json(resp)
+            if resp.status_code == 200 and isinstance(data, dict):
+                if data.get("sharing") is False:
+                    return {"state": "not_shared", "requests": []}
+                reqs = [r for r in (data.get("requests") or []) if isinstance(r, dict)]
+                return {"state": "ok", "requests": reqs, "truncated": len(reqs) >= 1000}
+            if resp.status_code == 403:
+                detail = data.get("detail") if isinstance(data, dict) else None
+                err = detail.get("error") if isinstance(detail, dict) else None
+                if err == "not_shared" or (isinstance(data, list) and "not_shared" in str(data)):
+                    return {"state": "not_shared", "requests": []}
+                log.error("partner endpoint refused the key", extra={"member": mid, "status": 403})
+                return {"state": "misconfigured", "requests": []}
+            if resp.status_code == 401:
+                log.error("partner endpoint refused the key", extra={"member": mid, "status": 401})
+                return {"state": "misconfigured", "requests": []}
+            log.warning("partner endpoint failed", extra={"member": mid, "status": resp.status_code})
+            return {"state": "unavailable", "requests": []}
+
+        # Failures are cached too (for the 60 s), so a dead town is not re-hit
+        # by every page view.
+        return await self.partner_cache.get((mid, since), fetch)
+
+    # -- find --------------------------------------------------------------
+    async def probe_token(self, mid: str, srid: str) -> bool:
+        try:
+            resp = await self.client.get(self._url(mid, f"/api/open311/v2/tokens/{quote(srid, safe='')}.json"),
+                                         timeout=httpx.Timeout(5.0))
+        except httpx.HTTPError:
+            return False
+        if resp.status_code != 200:
+            return False
+        data = _json(resp)
+        return isinstance(data, list) and any(
+            isinstance(d, dict) and str(d.get("service_request_id", "")).upper() == srid.upper() for d in data)
+
+    async def probe_all(self) -> None:
+        async def one(mid):
+            try:
+                resp = await self.client.get(self._url(mid, "/api/open311/v2/services.json"),
+                                             timeout=httpx.Timeout(5.0))
+            except httpx.HTTPError:
+                self._mark(mid, "unreachable")
+                return
+            self._mark(mid, "ok" if resp.status_code == 200 else f"error {resp.status_code}")
+        await asyncio.gather(*(one(m) for m in self.cfg.members))
+
+
+_DATATYPES = {"string", "text", "number", "datetime", "singlevaluelist", "multivaluelist"}
+
+
+def _clean_attributes(raw: Any) -> List[Dict[str, Any]]:
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for a in raw:
+        if not isinstance(a, dict) or a.get("code") in (None, ""):
+            continue
+        if a.get("variable") is False:
+            continue  # informational only; nothing to answer
+        dt = a.get("datatype") if a.get("datatype") in _DATATYPES else "string"
+        values = []
+        for v in a.get("values") or []:
+            if isinstance(v, dict) and v.get("key") not in (None, ""):
+                values.append({"key": str(v["key"]), "name": str(v.get("name") or v["key"])})
+        if dt in ("singlevaluelist", "multivaluelist") and not values:
+            dt = "string"
+        out.append({
+            "code": str(a["code"]),
+            "datatype": dt,
+            "required": bool(a.get("required")),
+            "placeholder": str(a.get("datatype_description") or ""),
+            "order": a.get("order") if isinstance(a.get("order"), int) else 0,
+            "label": str(a.get("description") or a["code"]),
+            "values": values,
+        })
+    out.sort(key=lambda x: x["order"])
+    return out
