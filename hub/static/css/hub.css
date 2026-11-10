@@ -202,7 +202,8 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
   border: 1px solid var(--glass-border); background: #e5e7eb;
 }
 .map-tall { height: 380px; }
-.map[hidden] { display: none; }
+/* Classes that set display (.btn, .who, ...) must not beat the hidden attribute. */
+[hidden] { display: none !important; }
 .leaflet-container { font: inherit; font-size: 0.85rem; }
 .leaflet-container a { color: #3730a3; }
 .hub-pin {
@@ -241,7 +242,7 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 
 /* ---- done */
 .ref {
-  font-size: 1.5rem; font-weight: 800; letter-spacing: 0.02em; word-break: break-all;
+  font-size: clamp(1.05rem, 5.2vw, 1.5rem); font-weight: 800; letter-spacing: 0.01em; overflow-wrap: anywhere;
   background: rgba(0, 0, 0, 0.25); border-radius: var(--radius-sm); padding: 12px 14px; margin: 4px 0 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }

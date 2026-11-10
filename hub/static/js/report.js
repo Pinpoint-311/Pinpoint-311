@@ -266,9 +266,19 @@ async function resolvePoint(focusResult) {
   if (focusResult && first) { first.setAttribute('tabindex', '-1'); first.focus(); }
 }
 
+// A dropped pin has no address; the road it is on (when we know it) and the
+// town read better than bare coordinates.
+function placeText() {
+  if (S.label) return S.label;
+  const r = S.resolved || {};
+  const road = (r.road && r.road.name) || (r.road_offer && r.road_offer.road_name);
+  if (road && r.municipality) return `${t('near')} ${road}, ${r.municipality}`;
+  return `${t('pinned_location')} (${S.point.lat.toFixed(5)}, ${S.point.lng.toFixed(5)})`;
+}
+
 function placeLine() {
   if (!S.point) return null;
-  return el('p', { class: 'place' }, S.label || `${t('pinned_location')} (${S.point.lat.toFixed(5)}, ${S.point.lng.toFixed(5)})`);
+  return el('p', { class: 'place' }, placeText());
 }
 
 function renderWhereResult() {
@@ -366,6 +376,8 @@ function renderWhat() {
   if (!src) return;
   const m = src.member;
   const who = clear($('what-who'));
+  // A redirect to a state agency is not "{town} will handle this".
+  who.hidden = !!S.agency;
   who.append(swatch(m.color), el('span', {}, src.scope === 'road'
     ? t('road_offer_body', { owner: m.display_name })
     : t('handled_by', { town: m.display_name })));
@@ -575,7 +587,7 @@ function renderDetails() {
       el('div', {}, el('dt', {}, t('category')), el('dd', {}, svc.service_name || (r.picked && r.picked.service_name) || r.service_code)),
       el('button', { type: 'button', class: 'link-btn', onclick: () => history.back() }, t('change'))),
     el('div', { class: 'summary-row' },
-      el('div', {}, el('dt', {}, t('location')), el('dd', {}, S.label || `${S.point.lat.toFixed(5)}, ${S.point.lng.toFixed(5)}`)),
+      el('div', {}, el('dt', {}, t('location')), el('dd', {}, placeText())),
       el('button', { type: 'button', class: 'link-btn', onclick: () => history.go(-2) }, t('change'))))));
 
   const errorKeys = Object.keys(S.errors);
