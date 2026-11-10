@@ -105,6 +105,65 @@ def boundary_centre(boundary: Optional[Dict[str, Any]]) -> Optional[Tuple[float,
     return (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
 
 
+def _polygons(geometry: Optional[Dict[str, Any]]) -> List[List[List[Tuple[float, float]]]]:
+    """Every polygon in a geometry, as [outer ring, *holes] of (lon, lat)."""
+    out: List[List[List[Tuple[float, float]]]] = []
+    if not isinstance(geometry, dict):
+        return out
+    gtype = geometry.get("type")
+    if gtype == "GeometryCollection":
+        for child in geometry.get("geometries") or []:
+            out.extend(_polygons(child))
+        return out
+    coords = geometry.get("coordinates") or []
+    polys = [coords] if gtype == "Polygon" else coords if gtype == "MultiPolygon" else []
+    for poly in polys:
+        rings = [[(float(p[0]), float(p[1])) for p in ring if len(p) >= 2] for ring in poly or []]
+        rings = [r for r in rings if len(r) >= 3]
+        if rings:
+            out.append(rings)
+    return out
+
+
+def _crossings(ring: List[Tuple[float, float]], y: float) -> List[float]:
+    xs = []
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]):
+        if (y1 > y) != (y2 > y):
+            xs.append(x1 + (y - y1) * (x2 - x1) / (y2 - y1))
+    return xs
+
+
+def _inside(polys: List[List[List[Tuple[float, float]]]], x: float, y: float) -> bool:
+    # Even-odd over every ring of every polygon: holes and separate parts both work.
+    return sum(1 for poly in polys for ring in poly for cx in _crossings(ring, y) if cx > x) % 2 == 1
+
+
+def boundary_interior_point(boundary: Optional[Dict[str, Any]]) -> Optional[Tuple[float, float]]:
+    """(lon, lat) of a point that is inside the boundary, for the state lookup.
+
+    The bounding-box centre is usually inside, but not for a town that curves
+    along a river: Trenton's falls in the Delaware, on the Pennsylvania side,
+    and the lookup handed New Jersey's capital PennDOT's streets. So when the
+    centre is outside, take the widest stretch of the town along the centre's
+    latitude (or, failing that, along a few others) and use its middle.
+    """
+    polys = _polygons(extract_boundary_geometry(boundary))
+    centre = boundary_centre(boundary)
+    if not polys:
+        return centre
+    if centre and _inside(polys, centre[0], centre[1]):
+        return centre
+    minx, miny, maxx, maxy = boundary_bbox({"p": polys}) or (0, 0, 0, 0)
+    for frac in (0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8):
+        y = miny + (maxy - miny) * frac
+        xs = sorted(x for poly in polys for ring in poly for x in _crossings(ring, y))
+        spans = [(xs[i], xs[i + 1]) for i in range(0, len(xs) - 1, 2)]
+        if spans:
+            a, b = max(spans, key=lambda s: s[1] - s[0])
+            return (a + b) / 2, y
+    return centre
+
+
 async def state_from_coordinates(lon: float, lat: float, *, client=None) -> Optional[str]:
     """The state containing a point, from the Census state layer. Never raises.
 
@@ -231,7 +290,7 @@ async def resolve_state(
     data; a confident wrong answer would hand it a neighbouring state's streets,
     which is worse and far harder to notice.
     """
-    centre = boundary_centre(boundary)
+    centre = boundary_interior_point(boundary)
     if centre:
         probe = lookup or state_from_coordinates
         try:

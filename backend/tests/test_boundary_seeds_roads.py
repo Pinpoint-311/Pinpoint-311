@@ -158,6 +158,24 @@ def test_an_explicit_centre_is_preferred_over_the_bounding_box():
     assert boundary_centre(boundary) == (-74.22, 40.80)
 
 
+def test_a_town_curving_along_a_river_is_asked_about_a_point_inside_it():
+    """Trenton's bounding-box centre is in the Delaware, on the Pennsylvania
+    side, and the lookup gave New Jersey's capital PennDOT's streets. A C shape
+    open to the west reproduces it: the box centre is in the gap."""
+    c_shape = {"type": "Polygon", "coordinates": [[
+        [-74.82, 40.18], [-74.73, 40.18], [-74.73, 40.25], [-74.82, 40.25],
+        [-74.82, 40.23], [-74.75, 40.23], [-74.75, 40.20], [-74.82, 40.20], [-74.82, 40.18]]]}
+    seen = []
+
+    async def record(lon, lat):
+        seen.append((lon, lat))
+        return "NJ"
+
+    asyncio.run(resolve_state(collection(c_shape), None, lookup=record))
+    ((lon, lat),) = seen
+    assert -74.75 < lon < -74.73 and 40.20 < lat < 40.23  # the spine, not the gap
+
+
 def test_state_names_are_still_recognised():
     assert state_from_name(collection(MONTCLAIR_NJ, {"name": "Trenton, New Jersey"})) == "NJ"
     assert state_from_name(collection(MONTCLAIR_NJ, {"name": "montclair.geojson"})) is None
