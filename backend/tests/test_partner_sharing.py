@@ -145,3 +145,22 @@ async def test_a_post_carries_the_residents_language(db_factory, intake):
         r = await c.post(f"{BASE}/requests.json", data={**GOOD_FORM, "api_key": key,
                                                          "preferred_language": "<script>"})
         assert r.status_code == 400
+
+
+def test_a_redirect_keeps_its_contacts_on_the_spec_route():
+    """A front door filing for a resident has to be able to say who to call."""
+    from app.services import open311_format
+    detail = {"error": "redirected", "jurisdiction": "NJDOT", "message": "State road",
+              "contacts": [{"name": "NJDOT", "phone": "1-800-POTHOLE"}], "road": "Route 1"}
+    r = open311_format.error_response("/api/open311/v2/requests.json", 409,
+                                      open311_format.detail_text(detail), None,
+                                      open311_format.redirect_extra(detail))
+    import json
+    (item,) = json.loads(r.body)
+    assert item["code"] == 409 and item["description"] == "State road"
+    assert item["redirect"]["contacts"][0]["phone"] == "1-800-POTHOLE"
+    # XML keeps the spec's two fields only.
+    x = open311_format.error_response("/api/open311/v2/requests.xml", 409, "State road", None,
+                                      open311_format.redirect_extra(detail))
+    assert b"contacts" not in x.body
+    assert open311_format.redirect_extra({"error": "other"}) is None

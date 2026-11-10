@@ -98,13 +98,32 @@ def render(path: str, root_name: str, payload: Any, status_code: int = 200) -> R
     return JSONResponse(content=payload, status_code=status_code)
 
 
-def error_response(path: str, code: int, description: str, headers: Optional[dict] = None) -> Response:
-    """The spec's error body: `[{"code": 403, "description": "..."}]` or its XML twin."""
+def error_response(path: str, code: int, description: str, headers: Optional[dict] = None,
+                   extra: Optional[dict] = None) -> Response:
+    """The spec's error body: `[{"code": 403, "description": "..."}]` or its XML twin.
+
+    `extra` adds keys beside code/description in the JSON body only -- an
+    extension clients that know the spec ignore, and the XML stays the spec's.
+    """
     body = [{"code": int(code), "description": str(description)}]
+    if extra and not wants_xml(path):
+        body[0].update(extra)
     if wants_xml(path):
         return Response(content=to_xml("errors", body), media_type=XML_MEDIA_TYPE,
                         status_code=code, headers=headers)
     return JSONResponse(content=body, status_code=code, headers=headers)
+
+
+def redirect_extra(detail: Any) -> Optional[dict]:
+    """A road or third-party redirect keeps who to contact.
+
+    Flattened to its message alone, a client filing on a resident's behalf (a
+    county front door) could say only "this goes elsewhere" -- not to whom, or
+    how to reach them, which is the whole point of the redirect.
+    """
+    if isinstance(detail, dict) and detail.get("error") == "redirected":
+        return {"redirect": {k: detail.get(k) for k in ("jurisdiction", "message", "contacts", "road")}}
+    return None
 
 
 def detail_text(detail: Any) -> str:
@@ -194,7 +213,8 @@ def spec_route_class():
                                           {"Retry-After": "60"})
                 except (HTTPException, StarletteHTTPException) as exc:
                     headers = getattr(exc, "headers", None)
-                    return error_response(path, exc.status_code, detail_text(exc.detail), headers)
+                    return error_response(path, exc.status_code, detail_text(exc.detail), headers,
+                                          redirect_extra(exc.detail))
 
             return handler
 

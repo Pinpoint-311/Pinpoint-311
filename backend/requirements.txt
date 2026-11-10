@@ -43,6 +43,9 @@ bcrypt==4.0.1
 passlib[bcrypt]==1.7.4
 python-multipart==0.0.32
 celery==5.3.6
+# Pinned with celery and redis: kombu 5.7 needs redis-py >= 6.1, and an unpinned
+# rebuild picked it up and left the worker crash-looping (VersionMismatch).
+kombu==5.6.2
 redis==5.0.1
 httpx==0.28.1
 osmium==4.3.2
