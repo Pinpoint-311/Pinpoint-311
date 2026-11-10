@@ -97,7 +97,7 @@ describe('Open311ApiKeys', () => {
         await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
         await flush();
 
-        expect(api.createOpen311Key).toHaveBeenCalledWith({ name: 'Vendor', contact_email: 'dev@vendor.example' });
+        expect(api.createOpen311Key).toHaveBeenCalledWith({ name: 'Vendor', contact_email: 'dev@vendor.example', can_read_shared: false });
         const panel = host.querySelector('[data-testid="open311-new-key"]')!;
         expect(panel.textContent).toContain(SECRET);
         expect(panel.textContent?.toLowerCase()).toContain("won't see it again");
