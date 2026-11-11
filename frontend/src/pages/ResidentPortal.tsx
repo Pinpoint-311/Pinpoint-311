@@ -1238,7 +1238,9 @@ export default function ResidentPortal() {
                                             : "Report issues, request services, and help make our community better. Select a category below to get started."}
                                     </motion.p>
 
-                                    {/* Search */}
+                                    {/* Search. Location first, there is nothing to search until a
+                                        spot is chosen: the box said "0 services found" above the map. */}
+                                    {(!locationFirst || services.length > 0) && (
                                     <motion.div
                                         initial={{ y: 20, opacity: 0 }}
                                         animate={{ y: 0, opacity: 1 }}
@@ -1285,6 +1287,7 @@ export default function ResidentPortal() {
                                             {filteredServices.length} services found
                                         </p>
                                     </motion.div>
+                                    )}
                                 </div>
 
                                 {locationFirst ? (

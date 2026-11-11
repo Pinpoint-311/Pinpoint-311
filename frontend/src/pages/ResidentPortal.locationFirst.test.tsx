@@ -149,13 +149,14 @@ describe('location-first home', () => {
         render(<ResidentPortal />);
         expect(await screen.findByRole('heading', { level: 1, name: 'How can we help?' })).toBeTruthy();
         expect(screen.getByRole('heading', { name: 'Where is the problem?' })).toBeTruthy();
-        expect(screen.getByLabelText('Search services...')).toBeTruthy();
+        // Nothing to search until there is a spot.
+        expect(screen.queryByLabelText('Search services...')).toBeNull();
         expect(screen.getByRole('button', { name: /Track Requests/ })).toBeTruthy();
         await screen.findByTestId('home-picker');
         // No problems before there is a spot, and no staff side.
         expect(screen.queryByRole('button', { name: /Pothole/ })).toBeNull();
         expect(screen.queryByRole('link', { name: 'Staff Login' })).toBeNull();
-        const props = state.pickerProps.filter((p) => !p.outlineCategory).at(-1);
+        const props = state.pickerProps.filter((p) => !p.outlineCategory).slice(-1)[0];
         expect(props.regionOutlines.map((r: any) => r.name)).toEqual(['Hamilton Township', 'Ewing Township']);
         expect(props.townshipBoundary).toMatchObject({ type: 'Feature' });
         // The spot-less list is never asked for.
@@ -216,7 +217,7 @@ describe('location-first report', () => {
         await pinAt(user, 'hamilton');
         await user.click(await screen.findByRole('button', { name: /^Pothole/ }));
         await screen.findByRole('heading', { level: 1, name: 'Pothole' });
-        const formPicker = state.pickerProps.filter((p) => p.outlineCategory).at(-1);
+        const formPicker = state.pickerProps.filter((p) => p.outlineCategory).slice(-1)[0];
         expect(formPicker.value).toEqual({ address: '1 Main St, Hamilton', lat: 40.21, lng: -74.68 });
         expect(formPicker.regionOutlines).toHaveLength(2);
         await waitFor(() => expect(api.roadCheck).toHaveBeenCalledWith('POTHOLE', 40.21, -74.68));
@@ -251,7 +252,7 @@ describe('location-first report', () => {
         await user.click(screen.getByRole('button', { name: /Missed trash/ }));
         await screen.findByRole('heading', { level: 1, name: 'Missed trash' });
         expect((screen.getByLabelText(/Description/) as HTMLTextAreaElement).value).toBe('Something is broken here');
-        const formPicker = state.pickerProps.filter((p) => p.outlineCategory).at(-1);
+        const formPicker = state.pickerProps.filter((p) => p.outlineCategory).slice(-1)[0];
         expect(formPicker.value).toMatchObject({ lat: 40.27, lng: -74.8 });
     });
 
