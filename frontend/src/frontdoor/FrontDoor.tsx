@@ -81,6 +81,21 @@ export default function FrontDoor({ path }: { path: string }) {
                 navLabel={t('nav_label')}
                 emergencyNotice={<><strong>{t('emergency_only')}</strong> — {t('emergency_call')} <strong className="text-white">911</strong></>}
             >
+                {/* Find and County sit where the portal keeps "Staff Login", in
+                    its style, rather than as a row of buttons above the page. */}
+                {nav.filter(([v]) => v !== 'report').map(([v, href, key]) => (
+                    <a
+                        key={v}
+                        href={href}
+                        aria-current={view === v ? 'page' : undefined}
+                        className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs md:text-sm font-medium transition-all border no-underline decoration-transparent whitespace-nowrap ${view === v
+                            ? 'bg-white/20 border-white/25 text-white'
+                            : 'bg-white/10 hover:bg-white/20 border-white/10 hover:border-white/20 text-white/70 hover:text-white'}`}
+                    >
+                        <span className="sm:hidden">{t(`${key}_short`)}</span>
+                        <span className="hidden sm:inline">{t(key)}</span>
+                    </a>
+                ))}
                 {langs.length > 1 && (
                     <>
                         <label htmlFor="fd-lang" className="sr-only">{t('language')}</label>
@@ -101,26 +116,15 @@ export default function FrontDoor({ path }: { path: string }) {
             </SiteHeader>
 
             {config?.county.demo_banner && (
-                <div role="note" className="bg-amber-300 text-slate-900 text-sm font-medium text-center px-4 py-2">
+                /* In the portal's own notice style: dark, not a bright strip. The
+                   header above is glass, and a yellow band scrolling under it
+                   showed through as a smear. */
+                <div role="note" className="bg-sky-500/15 border-b border-sky-400/25 text-sky-100 text-sm text-center px-4 py-2">
                     {config.county.demo_banner}
                 </div>
             )}
 
             <main id="main-content" tabIndex={-1} className="flex-1 px-4 py-8 md:px-8 max-w-6xl mx-auto w-full focus:outline-none">
-                <nav aria-label={t('nav_label')} className="flex flex-wrap justify-center gap-2 mb-8">
-                    {nav.map(([v, href, key]) => (
-                        <a
-                            key={v}
-                            href={href}
-                            aria-current={view === v ? 'page' : undefined}
-                            className={`px-4 py-2 rounded-xl text-sm font-medium border transition-all no-underline ${view === v
-                                ? 'bg-primary-500/30 border-primary-400/40 text-white'
-                                : 'bg-white/5 border-white/10 text-white/70 hover:text-white hover:bg-white/10'}`}
-                        >
-                            {t(key)}
-                        </a>
-                    ))}
-                </nav>
 
                 {failed ? (
                     <div role="alert" className="max-w-xl mx-auto flex items-start gap-3 p-4 rounded-xl bg-red-500/20 border border-red-500/30 text-red-200">

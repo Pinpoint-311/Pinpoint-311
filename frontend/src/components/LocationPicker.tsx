@@ -631,7 +631,10 @@ export default function LocationPicker({
             ? await geocoder.resolveSuggestion(suggestion).catch(() => null)
             : null;
         if (!place) {
-            const results = await geocoder.geocode(suggestion.label).catch(() => []);
+            // The whole line: the label alone is often just the street
+            // ("30 N Main St"), which geocodes to whichever town has one.
+            const full = [suggestion.label, suggestion.secondaryLabel].filter(Boolean).join(', ');
+            const results = await geocoder.geocode(full).catch(() => []);
             place = results[0] ?? null;
         }
         if (!place) return;

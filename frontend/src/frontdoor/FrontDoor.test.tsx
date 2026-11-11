@@ -188,3 +188,18 @@ describe('front door', () => {
         expect(sent.attributes).toEqual({ q1: 'L' });
     });
 });
+
+describe('blocked town message', () => {
+    it('keeps the title and a label-style note apart', async () => {
+        const { blockedMessage } = await import('./ReportFlow');
+        const t = ((key: string, vars?: Record<string, string>) => ({
+            blocked_title: `${vars?.town} isn't part of this service yet`,
+            blocked_contact: `Contact: ${vars?.note}.`,
+        } as Record<string, string>)[key]) as never;
+        expect(blockedMessage(t, 'Pennington Borough', 'Borough Hall'))
+            .toBe("Pennington Borough isn't part of this service yet. Contact: Borough Hall.");
+        expect(blockedMessage(t, 'East Windsor', 'The building is closed; call first.'))
+            .toBe("East Windsor isn't part of this service yet. The building is closed; call first.");
+        expect(blockedMessage(t, 'Hopewell', null)).toBe("Hopewell isn't part of this service yet.");
+    });
+});

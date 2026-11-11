@@ -55,6 +55,17 @@ function contactsOf(c: { name?: string | null; phone?: string | null; email?: st
     return c.map((x) => ({ name: x.name || undefined, phone: x.phone || undefined, email: x.email || undefined, url: x.url || undefined }));
 }
 
+/** The blocked town's sentence, then its note. A note is either a sentence of
+ *  its own ("The Municipal Building is temporarily closed; ...") or a label for
+ *  the line to call ("Borough Hall"), which run on after the title read as
+ *  "...isn't part of this service yet Borough Hall". */
+export function blockedMessage(t: PageProps['t'], town: string, note?: string | null): string {
+    const title = `${t('blocked_title', { town })}.`;
+    const n = note?.trim();
+    if (!n) return title;
+    return `${title} ${/[.!?]$/.test(n) ? n : t('blocked_contact', { note: n })}`;
+}
+
 export default function ReportFlow({ config, t, lang, maps }: PageProps) {
     const announce = useAnnounce();
     const mapConfig = useMemo(() => resolveMapProviderConfig(maps), [maps]);
@@ -424,7 +435,7 @@ export default function ReportFlow({ config, t, lang, maps }: PageProps) {
                         <RedirectNotice
                             variant="service"
                             jurisdiction={town}
-                            message={[t('blocked_title', { town }), r.non_member?.note].filter(Boolean).join(' ')}
+                            message={blockedMessage(t, town, r.non_member?.note)}
                             contacts={contactsOf([{
                                 name: town, phone: r.non_member?.phone, email: r.non_member?.email,
                                 url: r.non_member?.tool_url || r.non_member?.website,

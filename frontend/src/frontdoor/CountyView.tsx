@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type React from 'react';
-import { ExternalLink, Map as MapIcon } from 'lucide-react';
+import { ChevronDown, ExternalLink, Map as MapIcon } from 'lucide-react';
 import { Button, Card, Checkbox, Chip, Input, Select } from '../components/ui';
 import type { ChipTone } from '../components/ui';
 import StaffDashboardMap from '../components/StaffDashboardMap';
@@ -94,6 +94,7 @@ export default function CountyView({ config, t, lang, maps }: PageProps) {
     const mapServices = useMemo(() => (data?.categories || [])
         .map((name, i) => ({ id: i + 1, service_code: name, service_name: name }) as unknown as ServiceDefinition), [data]);
     const mapConfig = useMemo(() => resolveMapProviderConfig(maps), [maps]);
+    const [wide] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches);
     const active = draft.towns.length + (['category', 'status', 'from', 'to'] as const).filter((k) => draft[k]).length;
 
     return (
@@ -104,10 +105,16 @@ export default function CountyView({ config, t, lang, maps }: PageProps) {
             </div>
 
             <Card>
-                <form onSubmit={apply} noValidate className="space-y-5">
+                {/* Folded on a phone: open, the town list alone filled the first
+                    screen and the requests started two screens down. */}
+                <details open={wide || undefined} className="group">
+                <summary className="cursor-pointer list-none flex items-center justify-between gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70">
                     <h2 className="text-lg font-semibold text-white">
                         {t('filters')} {active > 0 && <span className="text-white/50 font-normal">{t('filters_active', { n: active })}</span>}
                     </h2>
+                    <ChevronDown className="w-5 h-5 text-white/60 transition-transform group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <form onSubmit={apply} noValidate className="space-y-5 mt-5">
                     <fieldset>
                         <legend className="block text-sm font-medium text-white/70 mb-2">{t('filter_towns')}</legend>
                         <div className="flex flex-wrap gap-x-5 gap-y-3">
@@ -148,6 +155,7 @@ export default function CountyView({ config, t, lang, maps }: PageProps) {
                         <Button type="submit" isLoading={loading}>{t('filter_apply')}</Button>
                     </div>
                 </form>
+                </details>
             </Card>
 
             <p role="status" className="text-center text-white/60">

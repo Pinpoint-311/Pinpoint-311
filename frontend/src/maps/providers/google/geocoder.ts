@@ -108,7 +108,27 @@ export function createGoogleGeocoder(): GeocodingProvider {
 
         async resolveSuggestion(suggestion: AddressSuggestion): Promise<GeocodeResult | null> {
             const results = await run({ placeId: suggestion.id });
-            return results[0] ?? null;
+            if (results[0]) return results[0];
+            // The suggestion came from Places (New), so Places can always say
+            // where it is, even on a key that does not permit the Geocoding
+            // service. Without this the picker fell back to geocoding the
+            // street line alone: "30 N Main St" from Pennington came back as
+            // the 30 N Main St in Allentown, a county away.
+            const places = (window.google?.maps as unknown as Record<string, any> | undefined)?.places;
+            if (!places?.Place) return null;
+            try {
+                const place = new places.Place({ id: suggestion.id });
+                await place.fetchFields({ fields: ['location', 'formattedAddress', 'viewport'] });
+                if (!place.location) return null;
+                return {
+                    formattedAddress: place.formattedAddress
+                        ?? [suggestion.label, suggestion.secondaryLabel].filter(Boolean).join(', '),
+                    position: { lat: place.location.lat(), lng: place.location.lng() },
+                    viewport: place.viewport ? toBounds(place.viewport) : null,
+                };
+            } catch {
+                return null;
+            }
         },
 
         // Always return null so LocationPicker uses our modern UI driven by
