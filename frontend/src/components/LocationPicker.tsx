@@ -137,6 +137,9 @@ export default function LocationPicker({
 
     // Backend first (it meters geocoding for the cost report), provider SDK second.
     
+    const valueRef = useRef(value);
+    valueRef.current = value;
+
     // Re-center, fit bounds, and display boundary whenever townshipBoundary prop changes
     useEffect(() => {
         const map = mapRef.current;
@@ -171,6 +174,16 @@ export default function LocationPicker({
             }
         } catch (e) {
             console.warn("Failed to add updated township boundary:", e);
+        }
+
+        // A pin that is already placed (a restored draft, or a spot chosen
+        // before the form) keeps the view on it. Fitting the whole boundary
+        // here zoomed a county-wide form out to the county, pin a speck.
+        const placed = valueRef.current;
+        if (placed?.lat != null && placed?.lng != null) {
+            map.setCenter({ lat: placed.lat, lng: placed.lng });
+            map.setZoom(defaultZoom);
+            return;
         }
 
         const geojson = townshipBoundary as any;
@@ -362,9 +375,11 @@ export default function LocationPicker({
                         console.warn('Failed to add township boundary:', e);
                     }
 
-                    // Fit map to boundary bounds (if no existing pin location)
+                    // Fit map to boundary bounds (if no existing pin location).
+                    // The check the comment promised was missing: a placed pin
+                    // was zoomed out to the whole boundary.
                     const boundaryBounds = boundsOfGeoJson(townshipBoundary);
-                    if (boundaryBounds) map.fitBounds(boundaryBounds);
+                    if (boundaryBounds && !(value?.lat && value?.lng)) map.fitBounds(boundaryBounds);
                 }
 
                 // Render custom layers (parks, storm drains, utilities, etc.)
