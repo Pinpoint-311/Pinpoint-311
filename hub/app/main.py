@@ -26,6 +26,7 @@ from .geocode import GeocodeError, Geocoder
 from .logs import setup_logging
 from .media import MediaError, validate_photos
 from .pinpoint import Pinpoint, UpstreamError
+from . import portal_api
 from .ratelimit import ClientIP, SlidingWindow, bucket_for
 from .routing import Decision, allowed_members, decide, member_public, resolve
 from .store import RequestIndex
@@ -34,7 +35,7 @@ log = logging.getLogger("hub")
 
 HUB_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = HUB_DIR / "static"  # favicon only
-# The built front door (frontend/frontdoor.html and its assets); see the Dockerfile.
+# The normal portal build (frontend/dist: index.html, assets/, ...); see the Dockerfile.
 WEB_DIR = Path(os.environ.get("HUB_WEB_DIR") or HUB_DIR / "web")
 SUBMIT_BODY_MAX = 10 * 1024 * 1024
 PHOTO_BODY_MAX = 13 * 1024 * 1024  # the town's screen takes photos up to 12 MB
@@ -80,7 +81,7 @@ MAP_CSP: Dict[str, Dict[str, str]] = {
 }
 
 
-def build_csp(map_provider: Optional[str]) -> str:
+def build_csp(map_provider: Optional[str], script_hashes: Optional[List[str]] = None) -> str:
     """Self only, plus one map vendor when the page has a map.
 
     With a map: the vendor's hosts, 'unsafe-eval' (the SDKs need it; the town
@@ -95,12 +96,13 @@ def build_csp(map_provider: Optional[str]) -> str:
 
     return "; ".join([
         "default-src 'self'",
-        src("script-src 'self'", v and "'unsafe-eval'", v and v["script"]),
+        src("script-src 'self'", *(script_hashes or []), v and "'unsafe-eval'", v and v["script"]),
         src("style-src 'self'", v and "'unsafe-inline'", v and v["style"]),
         src("img-src 'self' data: blob:", v and v["img"]),
         src("connect-src 'self'", v and v["connect"]),
         src("font-src 'self'", v and v["font"]),
-        src("worker-src", v["worker"] if v else "'none'"),
+        # 'self' for the portal's own service worker (/sw.js).
+        src("worker-src 'self'", v["worker"].replace("'self'", "").strip() if v else ""),
         "object-src 'none'",
         "base-uri 'none'",
         "form-action 'self'",
@@ -216,6 +218,7 @@ class Guard:
                          "retry_after": wait}, status_code=429, headers={"Retry-After": str(wait)}))
 
             cap = (SUBMIT_BODY_MAX if path == "/api/submit" else
+                   portal_api.PORTAL_SUBMIT_MAX if path == portal_api.PORTAL_SUBMIT else
                    PHOTO_BODY_MAX if path == PHOTO_SCREEN else OTHER_BODY_MAX)
             declared = headers.get("content-length")
             if declared is not None:
@@ -252,7 +255,7 @@ class Guard:
             if path != "/health":
                 log.info("request", extra={
                     "method": method, "path": path if path.startswith(("/api/", "/static/", "/assets/")) or path in (
-                        "/", "/find", "/county") else "(other)",
+                        "/", "/find", "/county", "/privacy", "/terms", "/accessibility") else "(other)",
                     "status": status_holder["status"],
                     "ms": int((time.monotonic() - started) * 1000)})
 
@@ -262,7 +265,7 @@ class Hub:
     def __init__(self, cfg: HubConfig, keys: Dict[str, Optional[str]], db_path: str,
                  transport: Optional[httpx.AsyncBaseTransport] = None,
                  geocode_transport: Optional[httpx.AsyncBaseTransport] = None,
-                 geo: Optional[GeoIndex] = None):
+                 geo: Optional[GeoIndex] = None, script_hashes: Optional[List[str]] = None):
         self.cfg = cfg
         self.geo = geo or GeoIndex.from_files(
             cfg.geodata.municipalities_path, cfg.geodata.municipality_name_property,
@@ -273,7 +276,7 @@ class Hub:
         self.limiter = SlidingWindow()
         self.client_ip = ClientIP(cfg.proxy_trusted_cidrs)
         hdrs = [
-            ("content-security-policy", build_csp(cfg.frontdoor.map_provider)),
+            ("content-security-policy", build_csp(cfg.frontdoor.map_provider, script_hashes)),
             ("x-content-type-options", "nosniff"),
             ("referrer-policy", "strict-origin-when-cross-origin"),
             ("permissions-policy", "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"),
@@ -285,6 +288,7 @@ class Hub:
         self.security_headers = [(k.encode(), v.encode()) for k, v in hdrs]
         self.outlines = json.dumps(self.geo.outlines_geojson(self._muni_status()), separators=(",", ":"))
         self.public_config = self._public_config()
+        self.region_outlines = portal_api.region_outlines(cfg, self.geo)
         missing = [mid for mid, k in keys.items() if not k]
         for mid in missing:
             log.warning("api key env var not set", extra={"member": mid, "env": cfg.members[mid].api_key_env})
@@ -466,12 +470,15 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                geo: Optional[GeoIndex] = None, web_dir: Optional[Path] = None) -> FastAPI:
     setup_logging()
     web_dir = Path(web_dir or WEB_DIR)
-    if not (web_dir / "frontdoor.html").is_file():
-        log.error("front door not built", extra={"dir": str(web_dir)})
+    index_file = web_dir / "index.html"
+    if not index_file.is_file():
+        log.error("portal not built", extra={"dir": str(web_dir)})
     cfg = cfg or load_config()
     keys = read_api_keys(cfg) if keys is None else keys
     db_path = db_path or os.environ.get("HUB_DB_PATH", "/data/hub.sqlite3")
-    hub = Hub(cfg, keys, db_path, transport=transport, geocode_transport=geocode_transport, geo=geo)
+    hashes = portal_api.inline_script_hashes(index_file.read_text(encoding="utf-8")) if index_file.is_file() else []
+    hub = Hub(cfg, keys, db_path, transport=transport, geocode_transport=geocode_transport, geo=geo,
+              script_hashes=hashes)
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -491,24 +498,25 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         return JSONResponse({"error": "invalid", "message": "Please check the highlighted fields.",
                              "fields": fields[:20]}, status_code=422)
 
-    # ---- pages: one built page (frontend/frontdoor.html) for all three views
+    # ---- pages: the normal portal build. Only the resident side exists here;
+    # /staff, /admin, /login and the rest are 404s like any unknown path.
     async def page():
-        index = web_dir / "frontdoor.html"
-        if not index.is_file():
+        if not index_file.is_file():
             return PlainTextResponse("This site is not built yet.", status_code=503)
-        return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
+        return FileResponse(index_file, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
-    for route in ("/", "/find", "/county"):
+    for route in ("/", "/privacy", "/terms", "/accessibility"):
         app.get(route, include_in_schema=False)(page)
+
+    # The county overview and "find my request" are the portal's own tracker
+    # now: every sharing town's requests, searchable, each opening in place.
+    async def to_tracker():
+        return RedirectResponse("/#track", status_code=302)
+
+    for route in ("/county", "/find"):
+        app.get(route, include_in_schema=False)(to_tracker)
     app.mount("/assets", StaticFiles(directory=web_dir / "assets", check_dir=False), name="assets")
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-    @app.get("/third-party-licenses.txt", include_in_schema=False)
-    async def licenses():
-        f = web_dir / "third-party-licenses.txt"
-        if not f.is_file():
-            return _err(404, "not_found", "Not found.")
-        return FileResponse(f, media_type="text/plain; charset=utf-8")
 
     @app.get("/robots.txt", include_in_schema=False)
     async def robots():
@@ -755,12 +763,9 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
             "requests": rows,
         }
 
-    # ---- the shared portal components' own Pinpoint calls
-    # The page is built from the town portal's components, and a few of them
-    # call Pinpoint's public API themselves: the map settings, address search
-    # and the photo check. Exactly these four are relayed, to one member
-    # (frontdoor.member); every other /api/ path is the hub's own or a 404.
-    warned = {"provider": False}
+    # ---- address search for the portal, by the front-door member
+    # Address search and reverse geocoding, relayed to the front-door member
+    # (frontdoor.member). The portal's other calls are answered in portal_api.
 
     async def relay(request: Request, path: str, *, params: Optional[dict] = None,
                     body: bool = False, timeout: float = 10.0):
@@ -791,20 +796,6 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                 return JSONResponse({"detail": "Could not geocode address"}, status_code=404)
         return resp
 
-    @app.get("/api/gis/config")
-    async def gis_config(request: Request):
-        resp = await relay(request, "/api/gis/config")
-        if resp.status_code == 200 and not warned["provider"]:
-            try:
-                provider = json.loads(resp.body).get("map_provider")
-            except (ValueError, AttributeError):
-                provider = None
-            if provider and provider != cfg.frontdoor.map_provider:
-                warned["provider"] = True
-                log.warning("frontdoor.map_provider does not match the member's map provider; "
-                            "the page's CSP will block its map", extra={"member": cfg.portal_member()})
-        return resp
-
     @app.get("/api/gis/geocode")
     async def gis_geocode(request: Request, address: str = Query(min_length=1, max_length=300)):
         return inside(await relay(request, "/api/gis/geocode", params={"address": address}))
@@ -816,11 +807,21 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
             return JSONResponse({"detail": "Could not reverse geocode coordinates"}, status_code=404)
         return await relay(request, "/api/gis/reverse-geocode", params={"lat": lat, "lng": lng})
 
-    @app.post(PHOTO_SCREEN)
-    async def photo_screen(request: Request):
-        if not request.headers.get("content-type", "").startswith("multipart/form-data"):
-            return _err(415, "bad_type", "Send the photo as a file upload.")
-        return await relay(request, PHOTO_SCREEN, body=True, timeout=30.0)
+    portal_api.install(app, hub)
+
+    # Files at the root of the build (icons, manifest, service worker, licence
+    # notices). Only plain names that exist there; never index.html itself.
+    root_types = {".png": "image/png", ".json": "application/json", ".js": "text/javascript",
+                  ".txt": "text/plain; charset=utf-8", ".ico": "image/x-icon", ".svg": "image/svg+xml"}
+
+    @app.get("/{name}", include_in_schema=False)
+    async def root_file(name: str):
+        ext = os.path.splitext(name)[1].lower()
+        f = web_dir / name
+        if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$", name) or ext not in root_types \
+                or name == "index.html" or not f.is_file():
+            return _err(404, "not_found", "Not found.")
+        return FileResponse(f, media_type=root_types[ext])
 
     app.add_middleware(Guard, hub=hub)
     return app

@@ -3,8 +3,9 @@
 *
 !frontend/package.json
 !frontend/package-lock.json
-!frontend/frontdoor.html
-!frontend/vite.frontdoor.config.ts
+!frontend/index.html
+!frontend/vite.config.ts
+!frontend/public/
 !frontend/tsconfig.json
 !frontend/tailwind.config.js
 !frontend/postcss.config.js
@@ -16,6 +17,7 @@
 frontend/src/**/*.test.ts
 frontend/src/**/*.test.tsx
 frontend/src/__preview__/
+frontend/public/third-party-licenses.txt
 **/node_modules
 **/__pycache__
 **/*.pyc

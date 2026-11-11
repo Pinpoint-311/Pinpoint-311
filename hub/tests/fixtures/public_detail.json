@@ -1,0 +1,18 @@
+{
+ "service_request_id": "REQ-20261110-77DECE27",
+ "service_code": "STREETLIGHT",
+ "service_name": "Streetlight out",
+ "description": "Front-door demo test: streetlight out on this block (please ignore).",
+ "status": "open",
+ "address": null,
+ "lat": 40.22004,
+ "long": -74.721255,
+ "requested_datetime": "2026-11-10T07:50:43.097396+00:00",
+ "updated_datetime": "2026-11-10T07:50:49.132660+00:00",
+ "closed_substatus": null,
+ "media_urls": [],
+ "photos_pending_review": 0,
+ "completion_message": null,
+ "completion_photo_url": null,
+ "assigned_department_name": "Public Works"
+}

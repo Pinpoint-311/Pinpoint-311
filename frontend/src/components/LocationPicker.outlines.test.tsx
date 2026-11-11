@@ -21,7 +21,7 @@ const fake = vi.hoisted(() => {
         getBounds: () => ({ north: 40.01, south: 40.0, east: -74.0, west: -74.01 }),
         getZoom: () => 17,
         on: () => () => { /* off */ },
-        addGeoJsonLayer: () => ({ remove: () => { /* gone */ } }),
+        addGeoJsonLayer: vi.fn(() => ({ remove: () => { /* gone */ } })),
         destroy: () => { /* gone */ },
     } as Record<string, unknown>, {
         get: (t, key) => (key in t ? t[key as string] : key === 'then' ? undefined : stub),
@@ -78,5 +78,27 @@ describe('report form outlines', () => {
         await new Promise(r => setTimeout(r, 400));
         expect(api.getMapLayers).not.toHaveBeenCalled();
         expect(api.getPublicLayerOutlines).not.toHaveBeenCalled();
+    });
+});
+
+describe('region outlines (regional front door)', () => {
+    it('draws each region in its own colour, never clickable', async () => {
+        const regions = [
+            { name: 'Alder', color: '#22c55e', geojson: { type: 'Feature', properties: {}, geometry: null } },
+            { name: 'Birch', color: '#38bdf8', geojson: { type: 'Feature', properties: {}, geometry: null } },
+        ];
+        render(<LocationPicker config={{ provider: 'google', apiKey: 'k' } as any} onChange={() => {}}
+            regionOutlines={regions} />);
+        const add = fake.map.addGeoJsonLayer as unknown as ReturnType<typeof vi.fn>;
+        await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+        expect(add.mock.calls.map((c: any[]) => c[0].data)).toEqual(regions.map(r => r.geojson));
+        expect(add.mock.calls.map((c: any[]) => c[0].style.strokeColor)).toEqual(['#22c55e', '#38bdf8']);
+        expect(add.mock.calls.every((c: any[]) => c[0].style.clickable === false)).toBe(true);
+    });
+
+    it('draws none when not given any', async () => {
+        render(<LocationPicker config={{ provider: 'google', apiKey: 'k' } as any} onChange={() => {}} />);
+        await new Promise(r => setTimeout(r, 200));
+        expect(fake.map.addGeoJsonLayer).not.toHaveBeenCalled();
     });
 });

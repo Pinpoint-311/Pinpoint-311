@@ -87,7 +87,7 @@ class SlidingWindow:
 def bucket_for(method: str, path: str) -> Optional[str]:
     if not path.startswith("/api/"):
         return None
-    if path == "/api/submit" and method == "POST":
+    if path in ("/api/submit", "/api/open311/v2/portal/requests") and method == "POST":
         return "submit"
     if path in ("/api/geocode", "/api/gis/geocode", "/api/gis/reverse-geocode"):
         return "geocode"

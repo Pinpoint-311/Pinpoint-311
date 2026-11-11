@@ -1,12 +1,14 @@
 # Regional 311 hub: one county-wide front door that files each report with
 # the right town's own Pinpoint 311.
 #
-# Build from the REPOSITORY ROOT (the page is built from frontend/):
+# Build from the REPOSITORY ROOT (the page is the normal portal build of frontend/):
 #   docker build -f hub/Dockerfile -t pinpoint-hub .
 # hub/Dockerfile.dockerignore keeps the context to what the two stages read.
 
-# ---- the page: the town portal's own components, built as a second entry
-# (frontend/frontdoor.html). Same node image and `npm ci` as frontend/Dockerfile.
+# ---- the page: the normal resident portal, built exactly as frontend/Dockerfile
+# builds it (same node image, `npm ci`, `npm run build`: licence notices,
+# typecheck, vite build). The hub switches its location-first mode on through
+# /api/system/settings; nothing in the bundle is hub-specific.
 FROM node:20-alpine AS web
 
 WORKDIR /app
@@ -14,13 +16,7 @@ COPY frontend/package*.json ./
 RUN npm ci
 
 COPY frontend/ ./
-# Typecheck like the portal's build, then only the front-door entry. The
-# licence notices for everything bundled ship beside it.
-RUN mkdir -p public \
- && node scripts/generate-licenses.mjs \
- && npx tsc --noEmit -p tsconfig.json \
- && npx vite build --config vite.frontdoor.config.ts \
- && cp public/third-party-licenses.txt dist-frontdoor/
+RUN npm run build
 
 # ---- the hub
 FROM python:3.12-slim
@@ -48,8 +44,9 @@ RUN pip install --no-deps -r requirements.txt && pip check
 
 COPY hub/app ./app
 COPY hub/static ./static
-# Only the front door's build output: frontdoor.html, assets/, licence notices.
-COPY --from=web /app/dist-frontdoor ./web
+# Only the build output: index.html, assets/, icons, manifest, service worker,
+# licence notices.
+COPY --from=web /app/dist ./web
 
 USER hub
 VOLUME ["/data"]

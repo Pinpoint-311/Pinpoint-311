@@ -21,6 +21,8 @@ import {
     PublicServiceRequest,
     ResidentHistory,
     ResidentSearchResult,
+    LocationResolution,
+    RegionOutline,
 } from '../types';
 import type {
     CurrentVersion, NewUpgradeRequest, UpdaterRelease, UpdaterState, UpdaterTokenRecord, UpgradeRequestRecord,
@@ -562,8 +564,18 @@ class ApiClient {
     }
 
     // Services (Public)
-    async getServices(): Promise<ServiceDefinition[]> {
-        return this.request<ServiceDefinition[]>('/services/');
+    /** `near`: the categories for one spot. Only a regional front door uses
+     *  it (location-first mode); a town ignores the parameters. */
+    async getServices(near?: { lat: number; lng: number }): Promise<ServiceDefinition[]> {
+        const query = near ? `?lat=${encodeURIComponent(near.lat)}&lng=${encodeURIComponent(near.lng)}` : '';
+        return this.request<ServiceDefinition[]>(`/services/${query}`);
+    }
+
+    /** Which town a spot falls in. Regional front door only (location-first). */
+    async resolveLocation(lat: number, lng: number): Promise<LocationResolution> {
+        return this.request<LocationResolution>(
+            `/resolve-location?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+        );
     }
 
     // Services (Admin)
@@ -1280,6 +1292,8 @@ class ApiClient {
         township_boundary: object | null;
         default_center: { lat: number; lng: number };
         default_zoom: number;
+        /** Regional front door only: each participating town's outline. */
+        region_outlines?: RegionOutline[];
     }> {
         return this.request('/gis/config');
     }

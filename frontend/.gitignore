@@ -3,4 +3,3 @@ public/third-party-licenses.txt
 test-results/
 playwright-report/
 e2e-results.xml
-dist-frontdoor/

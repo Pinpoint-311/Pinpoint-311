@@ -28,14 +28,15 @@ def sniff(raw: bytes) -> str | None:
     return None
 
 
-def validate_photos(items: List[str]) -> List[str]:
+def validate_photos(items: List[str], max_bytes: int = MAX_PHOTO_BYTES) -> List[str]:
     """Return normalised data URIs, or raise MediaError with a resident-safe message."""
     if len(items) > MAX_PHOTOS:
         raise MediaError(f"Up to {MAX_PHOTOS} photos.")
+    limit = f"{max_bytes / (1024 * 1024):g} MB maximum"
     out = []
     for n, item in enumerate(items, start=1):
-        if not isinstance(item, str) or len(item) > MAX_DATA_URI_CHARS:
-            raise MediaError(f"Photo {n} is too large (2.5 MB maximum).")
+        if not isinstance(item, str) or len(item) > max_bytes * 4 // 3 + 64:
+            raise MediaError(f"Photo {n} is too large ({limit}).")
         m = _DATA_URI.match(item)
         if not m:
             raise MediaError(f"Photo {n} must be a JPEG, PNG or WebP image.")
@@ -43,8 +44,8 @@ def validate_photos(items: List[str]) -> List[str]:
             raw = base64.b64decode(re.sub(r"\s+", "", m.group(2)), validate=True)
         except (binascii.Error, ValueError):
             raise MediaError(f"Photo {n} could not be read.")
-        if len(raw) > MAX_PHOTO_BYTES:
-            raise MediaError(f"Photo {n} is too large (2.5 MB maximum).")
+        if len(raw) > max_bytes:
+            raise MediaError(f"Photo {n} is too large ({limit}).")
         kind = sniff(raw)
         if kind is None:
             raise MediaError(f"Photo {n} must be a JPEG, PNG or WebP image.")

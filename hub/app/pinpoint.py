@@ -71,6 +71,11 @@ class TTLCache:
         self.values.clear()
 
 
+def _dumps(value: Any) -> bytes:
+    import json
+    return json.dumps(value, separators=(",", ":")).encode()
+
+
 def _json(resp: httpx.Response) -> Any:
     try:
         return resp.json()
@@ -152,6 +157,10 @@ class Pinpoint:
                                         headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         self.services_cache = TTLCache(SERVICES_TTL)
         self.partner_cache = TTLCache(PARTNER_TTL)
+        # The portal's own shapes (GET /api/services/, settings, map config,
+        # public request lists), fetched on residents' behalf.
+        self.portal_cache = TTLCache(SERVICES_TTL)
+        self.public_cache = TTLCache(PARTNER_TTL)
         # member -> (when, "ok" | "unreachable" | "error <status>")
         self.health: Dict[str, Tuple[str, str]] = {}
 
@@ -333,6 +342,94 @@ class Pinpoint:
         except httpx.HTTPError as exc:
             log.warning("member unreachable", extra={"member": mid, "path": path, "error": type(exc).__name__})
             return None
+
+    # -- the resident portal's own shapes ------------------------------------
+    async def portal_services(self, mid: str, lang: str = "en") -> List[Dict[str, Any]]:
+        """The member's categories exactly as its own portal gets them (GET /api/services/).
+
+        Public on every Pinpoint. Cached 5 minutes per language; a stale copy
+        is served while the town is briefly down.
+        """
+        key = ("services", mid, lang)
+
+        async def fetch():
+            resp = await self._get_lang(mid, "/api/services/", lang)
+            body = _json(resp)
+            if resp.status_code != 200 or not isinstance(body, list):
+                log.warning("portal services failed", extra={"member": mid, "status": resp.status_code})
+                raise UpstreamError("unavailable", resp.status_code)
+            return [s for s in body if isinstance(s, dict) and s.get("service_code")]
+
+        try:
+            return await self.portal_cache.get(key, fetch)
+        except UpstreamError:
+            stale = self.portal_cache.stale(key)
+            if stale is not None:
+                return stale
+            raise
+
+    async def portal_json(self, mid: str, path: str, cache: bool = True) -> Any:
+        """A public GET whose answer is JSON (settings, map config), cached 5 minutes."""
+        async def fetch():
+            resp = await self._get(mid, path)
+            body = _json(resp)
+            if resp.status_code != 200 or body is None:
+                raise UpstreamError("unavailable", resp.status_code)
+            return body
+
+        key = ("json", mid, path)
+        if not cache:
+            return await fetch()
+        try:
+            return await self.portal_cache.get(key, fetch)
+        except UpstreamError:
+            stale = self.portal_cache.stale(key)
+            if stale is not None:
+                return stale
+            raise
+
+    async def public_requests(self, mid: str, params: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
+        """The member's public request list (no personal data), cached 60 s; None when down."""
+        key = ("public", mid, tuple(sorted(params.items())))
+
+        async def fetch():
+            try:
+                resp = await self._get(mid, "/api/open311/v2/public/requests", params=params or None)
+            except UpstreamError:
+                return None
+            body = _json(resp)
+            if resp.status_code != 200 or not isinstance(body, list):
+                return None
+            return [r for r in body if isinstance(r, dict) and r.get("service_request_id")]
+
+        return await self.public_cache.get(key, fetch)
+
+    async def road_check(self, mid: str, code: str, lat: float, lng: float,
+                         client_ip: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """The member's own routing rules for a category at a point (POST /api/road-check).
+
+        None when the member is unreachable or answers oddly: the caller falls
+        back to the hub's own road data, as Pinpoint itself fails open.
+        """
+        resp = await self.relay(mid, "POST", "/api/road-check",
+                                content=_dumps({"service_code": code, "lat": lat, "long": lng}),
+                                content_type="application/json", client_ip=client_ip, timeout=8.0)
+        if resp is None or resp.status_code != 200:
+            return None
+        body = _json(resp)
+        if not isinstance(body, dict) or not isinstance(body.get("blocked"), bool):
+            return None
+        return body
+
+    async def _get_lang(self, mid: str, path: str, lang: str) -> httpx.Response:
+        try:
+            resp = await self.client.get(self._url(mid, path), headers={"Accept-Language": lang})
+        except httpx.HTTPError as exc:
+            self._mark(mid, "unreachable")
+            log.warning("member unreachable", extra={"member": mid, "path": path, "error": type(exc).__name__})
+            raise UpstreamError("unavailable")
+        self._mark(mid, "ok" if resp.status_code < 500 else f"error {resp.status_code}")
+        return resp
 
     # -- find --------------------------------------------------------------
     async def probe_token(self, mid: str, srid: str) -> bool:

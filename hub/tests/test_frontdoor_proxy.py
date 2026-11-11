@@ -1,4 +1,5 @@
-"""The four Pinpoint paths the page's shared portal components call, relayed to one member."""
+"""Calls relayed to the front-door member on a resident's behalf: map settings,
+address search and the photo check."""
 import httpx
 import pytest
 
@@ -16,6 +17,11 @@ def test_relays_whitelisted_paths_to_the_portal_member(client, fake):
     r = client.get("/api/gis/config", headers={"Cookie": "session=abc", "Authorization": "Bearer t"})
     assert r.status_code == 200 and r.json()["map_provider"] == "esri"
     assert r.headers["cache-control"] == "no-store"
+    # Each participating town's outline, in its colour, for the location map.
+    outlines = {o["name"]: o for o in r.json()["region_outlines"]}
+    assert set(outlines) == {"Alder Township", "Birchfield Borough", "Dunmore City"}
+    assert outlines["Alder Township"]["color"] == "#22c55e"
+    assert outlines["Alder Township"]["geojson"]["geometry"]["type"] in ("Polygon", "MultiPolygon")
     r = client.get("/api/gis/geocode", params={"address": "1 Main St"},
                    headers={"Cookie": "session=abc", "Authorization": "Bearer t", "X-Forwarded-For": "6.6.6.6"})
     assert r.status_code == 200 and r.json()["formatted_address"] == "1 Main St"
@@ -28,6 +34,10 @@ def test_relays_whitelisted_paths_to_the_portal_member(client, fake):
     sent = relayed(fake)
     assert [r.url.path for r in sent] == ["/api/gis/config", "/api/gis/geocode",
                                           "/api/gis/reverse-geocode", SCREEN]
+    # The map settings are the member's public config, fetched once and cached
+    # for everyone; nothing of this resident's goes with it.
+    assert "x-forwarded-for" not in sent[0].headers
+    sent = sent[1:]
     # The county member serves them by default (no frontdoor.member in the example).
     assert {r.url.host for r in sent} == {"lakemoor-backend"}
     for req in sent:
@@ -40,9 +50,11 @@ def test_relays_whitelisted_paths_to_the_portal_member(client, fake):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("GET", "/api/system/settings"), ("GET", "/api/users/me"), ("POST", "/api/open311/v2/requests.json"),
+    ("GET", "/api/users/me"), ("POST", "/api/open311/v2/requests.json"),
     ("GET", "/api/open311/v2/services.json"), ("GET", "/api/gis/osm/search"), ("POST", "/api/gis/config"),
-    ("GET", "/api/map-layers/"), ("DELETE", SCREEN),
+    ("GET", "/api/map-layers/all"), ("DELETE", SCREEN), ("GET", "/api/services/all"),
+    ("POST", "/api/system/settings"), ("GET", "/api/open311/v2/staff/requests"),
+    ("GET", "/api/system/translate/auto"), ("POST", "/api/roads/seed"),
 ])
 def test_everything_else_is_not_relayed(client, fake, method, path):
     r = client.request(method, path)
@@ -75,7 +87,7 @@ def test_upstream_down_or_odd_is_a_json_502(client, fake):
         return orig(request)
     client.hub.pinpoint.client._transport = httpx.MockTransport(down)
     r = client.get("/api/gis/config")
-    assert r.status_code == 502 and r.json()["error"] == "unavailable"
+    assert r.status_code == 502 and "didn't respond" in r.json()["detail"]
     r = client.get("/api/gis/geocode", params={"address": "1 Main St"})
     assert r.status_code == 502 and "oops" not in r.text
 
@@ -103,7 +115,7 @@ def test_photo_screen_body_cap_and_rate_limit(client, fake):
 def test_csp_admits_only_the_configured_map_vendor():
     none = build_csp(None)
     assert "arcgis" not in none and "googleapis" not in none and "'unsafe-eval'" not in none
-    assert "worker-src 'none'" in none
+    assert "worker-src 'self'" in none  # the portal's own service worker
     esri = dict(d.strip().split(" ", 1) for d in build_csp("esri").split(";"))
     assert "https://js.arcgis.com" in esri["script-src"] and "googleapis" not in esri["script-src"]
     assert "'unsafe-inline'" not in esri["script-src"] and "'unsafe-inline'" in esri["style-src"]

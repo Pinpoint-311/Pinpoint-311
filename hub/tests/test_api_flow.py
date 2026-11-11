@@ -15,7 +15,7 @@ def test_config_has_no_secrets(client):
 
 
 def test_security_headers(client):
-    for path in ("/", "/api/config", "/assets/frontdoor-x.js", "/static/favicon.svg", "/api/nope"):
+    for path in ("/", "/api/config", "/assets/index-x.js", "/static/favicon.svg", "/api/nope"):
         r = client.get(path)
         csp = r.headers["content-security-policy"]
         policy = dict(d.strip().split(" ", 1) for d in csp.split(";"))
@@ -118,12 +118,38 @@ def test_validation_does_not_echo_values(client):
 
 
 def test_pages(client):
-    for p in ("/", "/find", "/county"):
+    import base64
+    import hashlib
+    for p in ("/", "/privacy", "/terms", "/accessibility"):
         r = client.get(p)
-        assert r.status_code == 200 and "<script" in r.text
-        assert "<script>" not in r.text  # no inline scripts
-    assert client.get("/assets/frontdoor-x.js").status_code == 200
+        assert r.status_code == 200 and 'src="/assets/index-x.js"' in r.text
+        assert r.headers["cache-control"] == "no-cache"
+    # The build's one inline script (service-worker registration) runs by hash;
+    # inline script in general stays off.
+    csp = dict(d.strip().split(" ", 1) for d in r.headers["content-security-policy"].split(";"))
+    digest = base64.b64encode(hashlib.sha256(b"navigator.serviceWorker;").digest()).decode()
+    assert f"'sha256-{digest}'" in csp["script-src"] and "'unsafe-inline'" not in csp["script-src"]
+    assert csp["worker-src"].startswith("'self'")
+    assert client.get("/assets/index-x.js").status_code == 200
+    for f in ("/pinpoint311_icon.png", "/sw.js", "/third-party-licenses.txt"):
+        assert client.get(f).status_code == 200, f
     assert client.get("/static/report.js").status_code == 404  # the old hand-built UI is gone
+    # The overview and "find" are the portal's tracker now.
+    for p in ("/county", "/find"):
+        r = client.get(p, follow_redirects=False)
+        assert r.status_code == 302 and r.headers["location"] == "/#track"
+
+
+def test_no_staff_side(client, fake):
+    """No staff pages and no staff or login APIs: nothing behind them exists here."""
+    for p in ("/staff", "/admin", "/login", "/research", "/setup", "/staff/request/REQ-1", "/index.html",
+              "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/users/me", "/api/services/all",
+              "/api/open311/v2/staff/requests", "/api/open311/v2/requests/REQ-1/audit-log", "/..%2fapp%2fmain.py"):
+        r = client.get(p)
+        assert r.status_code == 404, p
+        assert "root" not in r.text
+    assert client.post("/api/auth/login", data={"username": "a", "password": "b"}).status_code in (404, 405)
+    assert not any(c[2].startswith(("/api/auth", "/api/users")) for c in fake.calls)
 
 
 def test_unbuilt_page_says_so(cfg, tmp_path):

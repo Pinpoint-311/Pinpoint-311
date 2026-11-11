@@ -26,7 +26,9 @@
       "api_key_env": "HUB_KEY_LAKEMOOR",
       "color": "#f59e0b",
       "phone": "555-0100",
-      "road_categories": ["POTHOLE", "ROAD_SIGN", "TRAFFIC_SIGNAL"]
+      "road_categories": ["POTHOLE", "ROAD_SIGN", "TRAFFIC_SIGNAL"],
+      "aliases": ["County of Lakemoor", "Lakemoor County Roads"],
+      "seal_path": null
     },
     "alder": {
       "display_name": "Alder Township",
@@ -97,5 +99,6 @@
   "noindex": true,
   "overview_days": 90,
   "strings": {},
-  "frontdoor": {"member": "lakemoor", "map_provider": "esri"}
+  "category_aliases": {"street_sign": "ROAD_SIGN"},
+  "frontdoor": {"member": "lakemoor", "map_provider": "esri", "logo_path": null}
 }

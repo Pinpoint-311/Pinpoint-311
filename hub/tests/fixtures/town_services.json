@@ -1,0 +1,157 @@
+[
+ {
+  "service_code": "POTHOLE",
+  "service_name": "Pothole",
+  "description": "Potholes on township roads",
+  "icon": "Circle",
+  "id": 9,
+  "is_active": true,
+  "display_order": 0,
+  "sla_hours": null,
+  "location_mode": "optional",
+  "hidden_from_public": false,
+  "departments": [
+   {
+    "name": "Public Works",
+    "description": "Hamilton Township Public Works",
+    "routing_email": null,
+    "id": 4,
+    "is_active": true
+   }
+  ],
+  "routing_mode": "township",
+  "routing_config": {},
+  "assigned_department_id": 4,
+  "assigned_department": {
+   "name": "Public Works",
+   "description": "Hamilton Township Public Works",
+   "routing_email": null,
+   "id": 4,
+   "is_active": true
+  }
+ },
+ {
+  "service_code": "STREETLIGHT",
+  "service_name": "Streetlight out",
+  "description": "A streetlight that is out or flickering",
+  "icon": "Lightbulb",
+  "id": 10,
+  "is_active": true,
+  "display_order": 1,
+  "sla_hours": null,
+  "location_mode": "optional",
+  "hidden_from_public": false,
+  "departments": [
+   {
+    "name": "Public Works",
+    "description": "Hamilton Township Public Works",
+    "routing_email": null,
+    "id": 4,
+    "is_active": true
+   }
+  ],
+  "routing_mode": "township",
+  "routing_config": {},
+  "assigned_department_id": 4,
+  "assigned_department": {
+   "name": "Public Works",
+   "description": "Hamilton Township Public Works",
+   "routing_email": null,
+   "id": 4,
+   "is_active": true
+  }
+ },
+ {
+  "service_code": "TRASH_MISSED",
+  "service_name": "Missed trash or recycling",
+  "description": "Your trash or recycling was not collected",
+  "icon": "Recycle",
+  "id": 11,
+  "is_active": true,
+  "display_order": 2,
+  "sla_hours": null,
+  "location_mode": "optional",
+  "hidden_from_public": false,
+  "departments": [
+   {
+    "name": "Recycling & Sanitation",
+    "description": "Hamilton Township Recycling & Sanitation",
+    "routing_email": null,
+    "id": 6,
+    "is_active": true
+   }
+  ],
+  "routing_mode": "township",
+  "routing_config": {},
+  "assigned_department_id": 6,
+  "assigned_department": {
+   "name": "Recycling & Sanitation",
+   "description": "Hamilton Township Recycling & Sanitation",
+   "routing_email": null,
+   "id": 6,
+   "is_active": true
+  }
+ },
+ {
+  "service_code": "SNOW",
+  "service_name": "Snow or ice on a road",
+  "description": "A road that needs plowing or salting",
+  "icon": "Snowflake",
+  "id": 15,
+  "is_active": true,
+  "display_order": 6,
+  "sla_hours": null,
+  "location_mode": "optional",
+  "hidden_from_public": false,
+  "departments": [
+   {
+    "name": "Public Works",
+    "description": "Hamilton Township Public Works",
+    "routing_email": null,
+    "id": 4,
+    "is_active": true
+   }
+  ],
+  "routing_mode": "township",
+  "routing_config": {},
+  "assigned_department_id": 4,
+  "assigned_department": {
+   "name": "Public Works",
+   "description": "Hamilton Township Public Works",
+   "routing_email": null,
+   "id": 4,
+   "is_active": true
+  }
+ },
+ {
+  "service_code": "OTHER",
+  "service_name": "Other",
+  "description": "Anything else for the township",
+  "icon": "HelpCircle",
+  "id": 20,
+  "is_active": true,
+  "display_order": 11,
+  "sla_hours": null,
+  "location_mode": "optional",
+  "hidden_from_public": false,
+  "departments": [
+   {
+    "name": "Public Works",
+    "description": "Hamilton Township Public Works",
+    "routing_email": null,
+    "id": 4,
+    "is_active": true
+   }
+  ],
+  "routing_mode": "township",
+  "routing_config": {},
+  "assigned_department_id": 4,
+  "assigned_department": {
+   "name": "Public Works",
+   "description": "Hamilton Township Public Works",
+   "routing_email": null,
+   "id": 4,
+   "is_active": true
+  }
+ }
+]

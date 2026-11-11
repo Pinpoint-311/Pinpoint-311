@@ -1,0 +1,50 @@
+{
+ "has_google_maps": true,
+ "google_maps_api_key": "browser-key",
+ "google_maps_map_id": null,
+ "map_provider": "google",
+ "geocode_provider": "google",
+ "map_credentials": {
+  "apiKey": "browser-key",
+  "styleId": null
+ },
+ "map_provider_missing": [],
+ "browser_key_needed": [],
+ "browser_key_note": null,
+ "township_boundary": {
+  "type": "Feature",
+  "properties": {},
+  "geometry": {
+   "type": "Polygon",
+   "coordinates": [
+    [
+     [
+      -75.02,
+      40.08
+     ],
+     [
+      -74.78,
+      40.08
+     ],
+     [
+      -74.78,
+      40.32
+     ],
+     [
+      -75.02,
+      40.32
+     ],
+     [
+      -75.02,
+      40.08
+     ]
+    ]
+   ]
+  }
+ },
+ "default_center": {
+  "lat": 40.203847142495356,
+  "lng": -74.67035063881325
+ },
+ "default_zoom": 12
+}

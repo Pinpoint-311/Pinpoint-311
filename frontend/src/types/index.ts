@@ -437,6 +437,34 @@ export interface SystemSettings {
      *  it is retroactive in both directions. */
     public_archive_days?: number | null;
     updated_at: string | null;
+    /** Location-first portal: the resident picks the spot before the problem.
+     *  Only a regional front door (hub/) turns this on; a town never does. */
+    location_first?: boolean;
+}
+
+/** One town's outline on a regional front door's location map. */
+export interface RegionOutline {
+    id?: string;
+    name: string;
+    /** #rrggbb */
+    color: string;
+    /** GeoJSON Feature, FeatureCollection or geometry. */
+    geojson: object;
+}
+
+/** Where a spot falls, from a regional front door (GET /api/resolve-location). */
+export interface LocationResolution {
+    status: 'member' | 'non_member' | 'outside';
+    /** Changes when the spot moves into a different town. */
+    key: string;
+    place: { id: string | null; name: string; color: string | null; seal_url: string | null } | null;
+    /** For a town outside the service: who to contact instead. */
+    notice: {
+        jurisdiction: string | null;
+        message: string;
+        message_is_default?: boolean;
+        contacts: { name?: string | null; phone?: string | null; email?: string | null; url?: string | null }[];
+    } | null;
 }
 
 // System Secret types

@@ -24,6 +24,14 @@ CEDAR_CLEAR = (40.24, -74.98)          # non-member town
 CEDAR_COUNTY_ROAD = (40.24, -74.9501)  # non-member town, on County Route 602
 OUTSIDE_TOWNS = (40.09, -74.9)         # inside the bbox, outside every town
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def fixture(name):
+    """A real town's answer (mercerdemo, Nov 2026; public endpoints, no personal data)."""
+    return json.loads((FIXTURES / name).read_text())
+
+
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 200
 
@@ -66,6 +74,17 @@ class FakePinpoint:
         self.requests = []  # the full httpx.Request, for header checks
         self.gis = {"map_provider": "esri", "map_credentials": {"apiKey": "browser-key"},
                     "map_provider_missing": [], "township_boundary": None}
+        # The portal's own shapes, per host. Towns answer with Hamilton's
+        # real categories, the county member with the real county's.
+        self.portal_services: Dict[str, list] = {}
+        self.road_rules: Dict[str, Callable[[dict], dict]] = {}
+        self.public_lists: Dict[str, list] = {}
+        self.details: Dict[str, dict] = {}
+
+    def portal_list(self, host):
+        if host in self.portal_services:
+            return self.portal_services[host]
+        return fixture("county_services.json" if host == "lakemoor" else "town_services.json")
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host.replace("-backend", "")
@@ -81,7 +100,35 @@ class FakePinpoint:
         if path == "/api/gis/reverse-geocode":
             return httpx.Response(200, json={"lat": 40.18, "lng": -74.98, "formatted_address": "1 Main St"})
         if path == "/api/open311/v2/photos/screen" and request.method == "POST":
-            return httpx.Response(200, json={"handle": "h1", "status": "ready"})
+            return httpx.Response(200, json={"handle": "screened:h1", "status": "ready",
+                                             "preview": data_uri(JPEG)})
+        if path == "/api/services/":
+            lst = self.portal_list(host)
+            return httpx.Response(200, json=lst) if lst is not None else httpx.Response(503)
+        if path == "/api/road-check" and request.method == "POST":
+            body = json.loads(request.content)
+            rule = self.road_rules.get(host)
+            return httpx.Response(200, json=rule(body) if rule else fixture("road_check_clear.json"))
+        if path == "/api/system/settings":
+            return httpx.Response(200, json=fixture("settings.json"))
+        if path == "/api/system/config":
+            return httpx.Response(200, json={"translation_enabled": True, "app_version": "x"})
+        if path == "/api/open311/v2/public/requests":
+            return httpx.Response(200, json=self.public_lists.get(host, []))
+        if path.startswith("/api/open311/v2/public/requests/"):
+            rest = path[len("/api/open311/v2/public/requests/"):]
+            srid, _, sub = rest.partition("/")
+            if srid not in self.details.get(host, {}):
+                return httpx.Response(404, json={"detail": "Request not found"})
+            if sub == "comments" and request.method == "POST":
+                return httpx.Response(200, json={"id": 1, "author_type": "resident", "username": "Resident",
+                                                 "content": json.loads(request.content)["content"],
+                                                 "visibility": "external", "created_at": None, "updated_at": None})
+            if sub == "comments":
+                return httpx.Response(200, json=[])
+            if sub == "audit-log":
+                return httpx.Response(200, json=fixture("public_audit_log.json"))
+            return httpx.Response(200, json=self.details[host][srid])
         svc = self.services.get(host, default_services())
         if path == "/api/open311/v2/services.json":
             return httpx.Response(200, json=svc["list"])
@@ -126,13 +173,17 @@ def geocode_answer():
 
 @pytest.fixture
 def web_dir(tmp_path):
-    """Stands in for the built front door (frontend/frontdoor.html)."""
+    """Stands in for the portal build (frontend/dist)."""
     d = tmp_path / "web"
     (d / "assets").mkdir(parents=True)
-    (d / "frontdoor.html").write_text(
-        '<!doctype html><html><head><script type="module" src="/assets/frontdoor-x.js"></script>'
-        '</head><body><div id="root"></div></body></html>')
-    (d / "assets" / "frontdoor-x.js").write_text("export {};")
+    (d / "index.html").write_text(
+        '<!doctype html><html><head><script type="module" src="/assets/index-x.js"></script>'
+        '<script type="application/ld+json">{"a": 1}</script>'
+        '</head><body><div id="root"></div><script>navigator.serviceWorker;</script></body></html>')
+    (d / "assets" / "index-x.js").write_text("export {};")
+    (d / "pinpoint311_icon.png").write_bytes(PNG)
+    (d / "sw.js").write_text("self;")
+    (d / "third-party-licenses.txt").write_text("MIT")
     return d
 
 

@@ -80,6 +80,13 @@ class Member(_Strict):
     phone: Optional[str] = None
     road_categories: List[str] = []
     is_county: bool = False
+    # Other names a town's own routing rule may use for this member, e.g. a
+    # town that redirects county roads to "County of Lakemoor". Matched, like
+    # display_name, without regard to case, punctuation or a leading "the".
+    aliases: List[str] = []
+    # A seal or logo for the "this falls within" card: a PNG, JPEG or WebP
+    # file, relative to the config file. Served by the hub at /brand/seal/<id>.
+    seal_path: Optional[str] = None
 
     @field_validator("base_url", "public_url")
     @classmethod
@@ -158,6 +165,10 @@ class FrontDoor(_Strict):
     # Must match the map provider that member's Pinpoint is set to; None
     # admits no map vendor (the address box still works, without a map).
     map_provider: Optional[Literal["google", "esri", "azure", "apple"]] = None
+    # The county's own logo for the header (PNG, JPEG or WebP, relative to the
+    # config file), served at /brand/logo. Without it the front-door member's
+    # logo is used when that is an inline image, else none.
+    logo_path: Optional[str] = None
 
 
 class HubConfig(_Strict):
@@ -173,6 +184,11 @@ class HubConfig(_Strict):
     # Optional per-language overrides of UI strings: {"en": {"key": "text"}}.
     strings: Dict[str, Dict[str, str]] = {}
     frontdoor: FrontDoor = FrontDoor()
+    # Categories that are the same problem under different codes, for the
+    # merged list a resident sees at a spot: {code: the code it counts as}.
+    # Codes that are equal already match; this is only for different ones,
+    # e.g. {"ROAD": "POTHOLE"} when a town's ROAD covers the county's POTHOLE.
+    category_aliases: Dict[str, str] = {}
 
     @field_validator("members", "agencies")
     @classmethod
@@ -223,11 +239,34 @@ class HubConfig(_Strict):
         """The member whose public Pinpoint endpoints the page's shared components use."""
         return self.frontdoor.member or self.county_member() or next(iter(self.members))
 
+    def canonical_code(self, code: str) -> str:
+        return self.category_aliases.get(code, code)
+
+    def member_for_name(self, name: Optional[str]) -> Optional[str]:
+        """The member a town's routing rule names (display name or alias), if any."""
+        want = _norm_name(name)
+        if not want:
+            return None
+        for mid, m in self.members.items():
+            names = [m.display_name, *(m.aliases or [])]
+            if m.municipality:
+                names.append(m.municipality)
+            if any(_norm_name(n) == want for n in names):
+                return mid
+        return None
+
     def county_member(self) -> Optional[str]:
         for mid, m in self.members.items():
             if m.is_county:
                 return mid
         return None
+
+
+def _norm_name(name: Optional[str]) -> str:
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    if words and words[0] == "the":
+        words = words[1:]
+    return " ".join(words)
 
 
 def load_config(path: Optional[str] = None) -> HubConfig:
@@ -241,6 +280,11 @@ def load_config(path: Optional[str] = None) -> HubConfig:
         value = getattr(cfg.geodata, attr)
         if value and not os.path.isabs(value):
             setattr(cfg.geodata, attr, str(base / value))
+    for m in cfg.members.values():
+        if m.seal_path and not os.path.isabs(m.seal_path):
+            m.seal_path = str(base / m.seal_path)
+    if cfg.frontdoor.logo_path and not os.path.isabs(cfg.frontdoor.logo_path):
+        cfg.frontdoor.logo_path = str(base / cfg.frontdoor.logo_path)
     return cfg
 
 

@@ -11,13 +11,17 @@ resident ── hub ──┬── Town A's Pinpoint   (Open311 GeoReport v2 + 
                   └── County's Pinpoint   (county roads, from every town)
 ```
 
-The page residents see is built from the **town portal's own React
-components** (`frontend/`, second Vite entry `frontdoor.html` →
-`src/frontdoor/`), so the county front door looks and behaves like a town's
-Pinpoint portal: the same header and non-emergency banner, address box and
-map (LocationPicker), category cards, form fields, photo picker, redirect
-notice and confirmation screen. It is one page served at `/`, `/find` and
-`/county`, fed by the hub's API below.
+The page residents see is the **normal Pinpoint portal build** (`frontend/`,
+the same `index.html` bundle every town serves). The hub answers the portal's
+own `/api/*` calls on the towns' behalf and switches on its one generic
+**location-first** mode (`location_first` in `/api/system/settings`; towns
+never turn it on): the same "How can we help?" home, then "Where is the
+problem?" with the county outline and every participating town's outline on
+the map, a "This falls within *Town*" card, that spot's problems in the same
+category grid, the same form, the same confirmation and the same tracker,
+fed by every sharing town. There is no staff side: `/staff`, `/admin`,
+`/login` and their APIs are 404s. `/county` and `/find` redirect to the
+tracker (`/#track`).
 
 The code is generic. Everything place-specific (county, towns, URLs, road
 owners, contacts) comes from a JSON config file and environment variables at
@@ -26,100 +30,79 @@ deploy time. `config.example.json` and `example/*.geojson` describe a
 
 ## How a report flows
 
-1. **Where.** The portal's LocationPicker: address search, "Use my location",
-   or a pin on the map. Map and address search are the front-door member's
-   own (its map provider and geocoder, through the relayed `/api/gis/*`
-   calls below); answers outside the county bounding box are dropped. Without
-   a working map the address box alone is enough.
-2. **Resolve.** Point-in-polygon against the municipalities GeoJSON.
-   - Inside a **member** town: "*Town* will handle this."
-   - Inside a **non-member** town: that town's contacts (phone, website, its
-     own reporting tool, email, note). If the pin is within `road_distance_m`
-     (25 m) of a road whose owner is a member (a county road), the resident is
-     also offered that member's road categories.
-   - Outside every municipality: "outside the county".
-3. **What.** The member's categories, fetched live from its Pinpoint
-   (`services.json` plus `services/{code}.json` for custom questions), cached 5
-   minutes; a stale copy is served if the town is briefly down.
-4. **Road check** (`POST /api/route`). Only when the chosen category is one of
-   that member's `road_categories`: the nearest road within 25 m decides.
-   Its owner code is looked up in `road_owners`:
-   - owner is a **member** (e.g. the county) → the report goes to that member,
-     with the category mapped through `category_map` ("This is a county road,
-     so the county will handle it");
-   - owner is an **agency** (state DOT, toll authority) → a redirect screen with
-     the agency's contacts; nothing is filed;
-   - otherwise the town keeps it.
-5. **Details.** Description (10–4000 characters; Pinpoint's own minimum is
-   10), the category's questions by datatype (the portal's question fields),
-   up to 3 photos (checked and blurred at pick time by the front-door member,
-   like the portal; sent resized in the browser to 1600 px JPEG, and screened
-   again by the town that files them), optional name, email and phone,
-   language.
-6. **Submit.** The hub re-runs the location and road rules itself, validates
-   answers and photos, and makes **one** server-to-server
-   `POST {base_url}/api/open311/v2/requests.json` with the member's api_key.
-   It never retries (a retry after a timeout could file a duplicate).
-7. **Done.** The town's reference number and a link to
-   `{public_url}/#track/{id}` on the town's own portal. The hub records only
-   `service_request_id → member, created_at` for "Find my request".
-
-`/find` looks a reference number up in that index, and falls back to asking
-each member's GeoReport token endpoint (which reveals only that the id exists)
-so reports filed directly with a town are found too.
-
-`/county` shows requests from members that share them (map, list, counts by
-town, category and status; filters for towns, category, status and dates; last
-90 days by default) through each member's partner endpoint. A town that has
-turned sharing off is shown as **Not shared**, and the page says it is that
-town's choice.
+1. **Where.** The portal's LocationPicker (address search, "Use my location"
+   or a pin). Map settings, address search and the photo check come from the
+   front-door member (`frontdoor.member`, the county by default).
+2. **The spot.** `GET /api/resolve-location`: point-in-polygon against the
+   municipalities GeoJSON. A member town gets the "falls within" card (name,
+   colour, `seal_path` image). A non-member town gets the portal's redirect
+   notice with that town's contacts. Outside every town: nothing is offered.
+3. **What.** `GET /api/services/?lat=&lng=` is **one merged list**: the town's
+   own categories (its `GET /api/services/`, so icons and custom questions are
+   the town's), then the county member's categories the town does not already
+   have. Codes match as-is or through `category_aliases`. County categories
+   listed in its `road_categories` appear only within `road_distance_m` of a
+   road the county owns (`road_owners`); the rest always appear. A non-member
+   town gets the county's list alone. Nothing says who handles a tile.
+4. **Who handles it** (`POST /api/road-check` when a tile is picked, and again
+   at submit):
+   1. the owning member's **own routing rules** (its `POST /api/road-check`).
+      A redirect to a participating member (by display name, municipality or
+      `aliases`) is filed with that member silently, under its matching
+      category (same code, alias, `road_owners` category maps). A redirect
+      anywhere else is shown with its contacts.
+   2. no rule there: the hub's **road data** (`routing.decide`): a road
+      category on a member's road goes to that member; on an agency's road
+      (state highway, toll road) the resident sees the agency's contacts.
+   3. otherwise the owning member keeps it. If the member does not answer, the
+      hub's road data decides (fail open, as Pinpoint does).
+5. **Submit.** `POST /api/open311/v2/portal/requests` (the portal's own call)
+   becomes **one** keyed `POST {base_url}/api/open311/v2/requests.json` with
+   description, location, contact fields, `preferred_language`, custom answers
+   (label → `attribute[<question id>]`) and photos. A photo checked at pick
+   time travels as its handle when the front-door member files it, as the
+   redacted copy that check returned otherwise; with neither, the portal
+   resends it (409 `stale_photo_handles`). Never retried.
+6. **Done.** The portal's confirmation, saying who has the report ("*Mercer
+   County* has your report"). The hub keeps only `service_request_id → member`.
+7. **Track.** `GET /api/open311/v2/public/requests` merges every member's
+   public list, except members whose partner sharing is off. A request's
+   detail, comments (read and post) and history are relayed to the member that
+   has it (from that list, the index, or each member's token endpoint).
 
 ## API
 
-| Method | Path | Notes |
+The portal's calls (shapes as in `frontend/src/services/api.ts`):
+
+| Method | Path | Answer |
 | --- | --- | --- |
-| GET | `/health` | 200 + last-known reachability per member (refreshed in the background every 5 min). No secrets. |
-| GET | `/api/config` | Public config: county, members (names, colours, public URLs, phones), non-members' contacts, agencies, string overrides. |
-| GET | `/api/municipalities` | Simplified municipality outlines (GeoJSON), tagged member / non-member. |
-| GET | `/api/geocode?q=` | Census geocoder, filtered to the bbox. 30/min per IP. |
-| GET | `/api/resolve?lat=&lng=` | `status` member / non_member / outside, `road`, `road_offer`. |
-| GET | `/api/services/{member}[?scope=road]` | Categories with their questions. |
-| POST | `/api/route` | `{lat,lng,member,service_code}` → `{action: file, member, service_code, service, changed, reason}` or `{action: agency, agency}`. |
-| POST | `/api/submit` | See below. 6/min per IP, body ≤ 10 MB. |
-| GET | `/api/find?id=[&redirect=true]` | JSON with the tracking URL, or 302 to it. |
-| GET | `/api/overview?towns=a,b&category=&status=open,closed&from=YYYY-MM-DD&to=` | County view data. |
-| GET | `/api/gis/config` | Relayed to the front-door member: its public map settings (provider, browser key). |
-| GET | `/api/gis/geocode?address=` | Relayed; an answer outside the bbox becomes 404. 30/min per IP. |
-| GET | `/api/gis/reverse-geocode?lat=&lng=` | Relayed; only inside the bbox. 30/min per IP. |
-| POST | `/api/open311/v2/photos/screen` | Relayed (multipart, ≤ 13 MB): the portal's pick-time photo check. 12/min per IP. |
+| GET | `/api/system/settings` | County name; the front-door member's colours, hero, legal texts; `location_first: true`; `modules: {}` |
+| GET | `/api/system/config` | `translation_enabled` |
+| GET | `/api/gis/config` | Front-door member's map config (its boundary = the county outline) + `region_outlines` |
+| GET | `/api/map-layers/` | `[]` |
+| GET | `/api/resolve-location?lat=&lng=` | `{status, key, place, notice}` |
+| GET | `/api/services/?lat=&lng=` | The merged list for the spot, `ServiceDefinition` shape (`[]` without a spot) |
+| POST | `/api/road-check` | Redirect only when no participant can take it |
+| POST | `/api/open311/v2/portal/requests` | 201 `{service_request_id, photos_pending_review, handled_by}`; errors as `{"detail": …}`. 6/min per IP |
+| POST | `/api/open311/v2/photos/screen` | Relayed to the front-door member (≤ 13 MB). 12/min per IP |
+| GET | `/api/gis/geocode`, `/api/gis/reverse-geocode` | Relayed; only inside the bbox. 30/min per IP |
+| GET/POST | `/api/system/translate/languages`, `/api/system/translate/batch` | Relayed to the front-door member |
+| GET | `/api/open311/v2/public/requests` | Merged from sharing members |
+| GET | `/api/open311/v2/public/requests/{id}`, `…/comments`, `…/audit-log` | Relayed to the owning member |
+| POST | `/api/open311/v2/public/requests/{id}/comments` | `{content}` relayed to the owning member |
+| POST | `/api/feedback/platform`, `/api/redirect-ended`, `/api/system/client-errors`, `/api/system/disclaimer/acknowledge` | Accepted and dropped |
+| GET | `/brand/seal/{member}`, `/brand/logo` | `seal_path` / `frontdoor.logo_path` images (PNG, JPEG, WebP) |
 
-The four relayed paths are the only Pinpoint paths the shared portal
-components call on the front door. They are explicit routes, so nothing else
-is forwarded: every other `/api/` path is the hub's own or a 404. The relay
-sends the parameters the route accepted (and the photo body) to
-`frontdoor.member`'s `base_url`, with the hub's User-Agent and the resident's
-address as the only `X-Forwarded-For` entry (so the town's per-caller limits
-count residents, not the hub). It never forwards the browser's cookies,
-`Authorization` or other headers, and never an api_key. Only a JSON answer is
-passed back (`Cache-Control: no-store`); anything else is a 502.
+Explicit routes only; every other `/api/` path is a 404. A relayed call sends
+only the fields the route read, with the hub's User-Agent and the resident's
+address as the single `X-Forwarded-For` entry. Never the browser's cookies,
+`Authorization` or other headers, and never an api_key (only the server-side
+filing carries the member's key). Query strings are never logged.
 
-`POST /api/submit` takes the category the resident **picked**
-(`member`, `service_code`) plus `target_member` / `target_service_code` (what
-the browser was shown after the road check). If the hub's own decision differs
-it answers `409 {"outcome": "route_changed"}` and files nothing. Outcomes:
-
-| HTTP | `outcome` | Meaning |
-| --- | --- | --- |
-| 201 | `filed` | `service_request_id`, `track_url` |
-| 409 | `redirected` | The town's Pinpoint refused it for that spot; `message`, `contacts` |
-| 409 | `agency` | State/authority road; contacts, nothing filed |
-| 400 | `rejected` | The town's validation messages |
-| 422 | `invalid` | Hub validation (`fields`: description, attribute:CODE, photos, …) |
-| 502 | `error` | Town refused the hub's key (401/403) or no key configured; logged |
-| 503 | `busy` | Town rate-limited the hub |
-| 504 | `unavailable` | Timeout (10 s), connection error or 5xx: "*Town*'s system didn't respond. Your report wasn't sent." |
-
-Every API error is JSON. Validation errors name the field, never echo values.
+The hub's earlier JSON API is unchanged for other clients: `/health`,
+`/api/config`, `/api/municipalities`, `/api/geocode`, `/api/resolve`,
+`/api/services/{member}`, `/api/route`, `/api/submit`, `/api/find`,
+`/api/overview`.
 
 ## Configuration
 
@@ -152,7 +135,10 @@ image). Relative geodata paths are resolved against the config file's folder.
       "public_url": "https://town.example.org", // residents' portal (tracking links)
       "api_key_env": "HUB_KEY_TOWN",            // NAME of the env var holding the key
       "color": "#22c55e", "phone": "…",
-      "road_categories": ["POTHOLE"]            // categories that trigger the road check
+      "road_categories": ["POTHOLE"],           // categories that trigger the road check; for the
+                                                // county member, the ones shown only near its roads
+      "aliases": ["County of …"],               // other names a town's routing rule may use for it
+      "seal_path": "seals/town.png"             // optional, for the "falls within" card
     }
   },
   "non_members": {
@@ -168,8 +154,10 @@ image). Relative geodata paths are resolved against the config file's folder.
   "proxy_trusted_cidrs": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"],
   "noindex": false,          // true: X-Robots-Tag noindex + robots.txt Disallow /
   "overview_days": 90,
-  "strings": {"en": {"key": "override"}, "es": {}},  // any key in frontend/src/frontdoor/strings.ts
+  "strings": {},             // unused by the portal page (kept for older configs)
+  "category_aliases": {"ROAD": "POTHOLE"},   // codes that are the same problem, for de-duplication
   "frontdoor": {
+    "logo_path": "logo.png",   // optional header logo; else the front-door member's inline logo
     "member": "<id>",          // whose public Pinpoint endpoints the page's map, address search and
                                // photo check use (default: the county member, else the first)
     "map_provider": "esri"     // google | esri | azure | apple | null: the map vendor the CSP admits.
@@ -190,7 +178,7 @@ Environment:
 | --- | --- | --- |
 | `HUB_CONFIG` | `/config/config.json` | config file |
 | `HUB_DB_PATH` | `/data/hub.sqlite3` | reference-number index |
-| `HUB_WEB_DIR` | `/app/web` | the built front door (`frontdoor.html`, `assets/`) |
+| `HUB_WEB_DIR` | `/app/web` | the portal build (`index.html`, `assets/`, …) |
 | `HUB_KEY_*` | — | one per member, named by `api_key_env` |
 | `FORWARDED_ALLOW_IPS` | Docker/private ranges | uvicorn `--forwarded-allow-ips` |
 | `PORT` | `8080` | |
@@ -209,17 +197,16 @@ Local, against the fictional example (towns will be "unavailable" unless you
 point `base_url`s at real or fake Pinpoints):
 
 ```sh
-(cd frontend && npm ci && npx vite build --config vite.frontdoor.config.ts)
+(cd frontend && npm ci && npm run build)
 cd hub
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-HUB_CONFIG=config.example.json HUB_DB_PATH=./hub.sqlite3 HUB_WEB_DIR=../frontend/dist-frontdoor \
+HUB_CONFIG=config.example.json HUB_DB_PATH=./hub.sqlite3 HUB_WEB_DIR=../frontend/dist \
   .venv/bin/uvicorn app.main:app --port 8080
 .venv/bin/python -m pytest -q        # offline; no network needed
 ```
 
-For page work, `npx vite --config vite.frontdoor.config.ts` (in `frontend/`)
-serves `http://localhost:5174/frontdoor.html` with hot reload and proxies
-`/api` to the hub on :8080. Page tests: `npx vitest run src/frontdoor`.
+The page is the portal (`frontend/src/pages/ResidentPortal.tsx`, location-first
+mode). Its tests: `npx vitest run src/pages/ResidentPortal.locationFirst.test.tsx`.
 
 Docker, from the **repository root** (the image builds the page from
 `frontend/` in a node stage; `hub/Dockerfile.dockerignore` limits the context):
@@ -232,7 +219,7 @@ docker run -d --name hub -p 127.0.0.1:8080:8080 \
 ```
 
 Put it behind the same reverse proxy as the towns (TLS, HSTS, request-body
-limit ~11 MB). On a shared Docker network use the towns' internal service
+limit ~50 MB: the portal may resend up to three photos as picked). On a shared Docker network use the towns' internal service
 names as `base_url` so reports never leave the host.
 
 ## Security notes
@@ -260,13 +247,13 @@ names as `base_url` so reports never leave the host.
   `X-Forwarded-For` is believed only when the peer is in
   `proxy_trusted_cidrs`, walking from the right past trusted hops.
   Run a single process (the limiter and caches are per process).
-- **Headers** on every response: CSP `default-src 'self'`, no inline script,
+- **Headers** on every response: CSP `default-src 'self'`, no inline script beyond the hash of the build's own service-worker registration,
   fonts bundled (self). With `frontdoor.map_provider` set, that one vendor's
   SDK, tile, font and API hosts are added (the same hosts the town portal's
   Caddyfile policy admits for it), plus `'unsafe-eval'` for the SDK, inline
   styles (the SDKs inject `<style>`; the shared map popups use style
-  attributes) and `worker-src blob:`. Without a map provider: self only,
-  `worker-src 'none'`. `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+  attributes) and `worker-src 'self' blob:`. Without a map provider: self only,
+  `worker-src 'self'` (the portal's service worker). `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`,
   `Permissions-Policy: geolocation=(self)`, optional `X-Robots-Tag: noindex`.
   HSTS is left to the proxy.

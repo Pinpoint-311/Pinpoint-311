@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { MapPin, Crosshair, Loader2, AlertTriangle } from 'lucide-react';
 import { MapLayer } from '../services/api';
+import type { RegionOutline } from '../types';
 import { useContextLayerOutlines } from './useContextLayerOutlines';
 import { humanize } from '../utils/humanize';
 import {
@@ -38,6 +39,12 @@ interface LocationPickerProps {
      */
     config: MapProviderConfig;
     townshipBoundary?: object | null; // GeoJSON boundary from OpenStreetMap
+    /**
+     * Extra outlines drawn over the boundary, each in its own colour -- the
+     * towns inside a county, on a county-wide front door. Display only: the
+     * in/out check still uses townshipBoundary. Absent everywhere else.
+     */
+    regionOutlines?: RegionOutline[] | null;
     customLayers?: MapLayer[]; // Custom GeoJSON layers (parks, storm drains, etc.)
     /**
      * The category being reported. When set, the polygon layers an admin put
@@ -63,6 +70,7 @@ interface LocationPickerProps {
 export default function LocationPicker({
     config,
     townshipBoundary,
+    regionOutlines = null,
     customLayers = [],
     outlineCategory = null,
     defaultCenter = CONTINENTAL_US_CENTER,
@@ -175,6 +183,34 @@ export default function LocationPicker({
             map.fitBounds(boundaryBounds);
         }
     }, [townshipBoundary]);
+
+    // Region outlines (see the prop). Drawn once the map is up and redrawn if
+    // the list changes; never clickable, so a tap still drops the pin.
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map || !mapReady || !regionOutlines || regionOutlines.length === 0) return;
+        const handles: Array<{ remove(): void }> = [];
+        for (const region of regionOutlines) {
+            try {
+                handles.push(map.addGeoJsonLayer({
+                    data: region.geojson,
+                    style: {
+                        fillColor: region.color,
+                        fillOpacity: 0.08,
+                        strokeColor: region.color,
+                        strokeWidth: 2,
+                        strokeOpacity: 0.95,
+                        clickable: false,
+                    },
+                }));
+            } catch (e) {
+                console.warn('Failed to add region outline:', e);
+            }
+        }
+        return () => handles.forEach((h) => {
+            try { h.remove(); } catch { /* the map is already gone */ }
+        });
+    }, [mapReady, regionOutlines]);
 
     const reverseGeocode = useCallback(async (lat: number, lng: number): Promise<string> => {
         try {

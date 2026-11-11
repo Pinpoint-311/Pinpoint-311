@@ -37,11 +37,12 @@ import TrackRequests from '../components/TrackRequests';
 import PlatformFeedback from '../components/PlatformFeedback';
 import LanguageSelector from '../components/LanguageSelector';
 import StaffDashboardMap from '../components/StaffDashboardMap';
+import WithinTownCard from '../components/WithinTownCard';
 import { useSettings } from '../context/SettingsContext';
 import { useTranslation } from '../context/TranslationContext';
 import { useAnnounce } from '../context/AccessibilityContext';
 import { api, MapLayer } from '../services/api';
-import { ServiceDefinition, ServiceRequestCreate, ServiceRequest } from '../types';
+import { ServiceDefinition, ServiceRequestCreate, ServiceRequest, LocationResolution, RegionOutline } from '../types';
 import { usePageNavigation } from '../hooks/usePageNavigation';
 import {
     saveResidentDraft,
@@ -63,6 +64,13 @@ type Step = 'categories' | 'form' | 'success';
 
 export default function ResidentPortal() {
     const { settings } = useSettings();
+    /* Location-first: the resident says WHERE before WHAT. Only a regional
+     * front door (hub/) turns it on, where the spot decides which town's
+     * problems are offered; a town never does, and with it off nothing below
+     * that is guarded by it runs. */
+    const locationFirst = Boolean(settings?.location_first);
+    const locationFirstRef = useRef(locationFirst);
+    locationFirstRef.current = locationFirst;
     const { language, setLanguage } = useTranslation();
     const announce = useAnnounce();
     const { requestId: urlRequestId } = useParams<{ requestId?: string }>();
@@ -348,6 +356,25 @@ export default function ResidentPortal() {
         }
     }, [step, showTrackingView, selectedService, updateTitle]);
 
+    /* Location-first, arriving on #report/<code> (a reload, or back from the
+     * Terms page): the categories belong to a spot, so put the draft's spot
+     * back first. Without one there is nothing to show; start at home. */
+    const restoredSpot = useRef(false);
+    useEffect(() => {
+        if (!locationFirst || restoredSpot.current) return;
+        restoredSpot.current = true;
+        if (!currentHash.startsWith('report/')) return;
+        const draft = loadResidentDraft();
+        if (draft && draft.lat != null && draft.lng != null) {
+            void chooseSpot({ address: draft.address, lat: draft.lat, lng: draft.lng });
+        } else {
+            setStep('categories');
+            updateHash('', true);
+        }
+        // Once, when the mode is known.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [locationFirst]);
+
     // Handle initial hash on page load (after services are loaded)
     useEffect(() => {
         if (services.length > 0 && currentHash.startsWith('report/')) {
@@ -362,6 +389,7 @@ export default function ResidentPortal() {
                 if (!restoreDraftFor(service)) {
                     setFormData((prev) => ({ ...prev, service_code: service.service_code }));
                 }
+                applySpotTo(service);
                 setStep('form');
             }
         }
@@ -434,6 +462,16 @@ export default function ResidentPortal() {
     const mapConfig = useMemo(() => resolveMapProviderConfig(mapsRaw), [mapsRaw]);
     const [townshipBoundary, setTownshipBoundary] = useState<object | null>(null);
     const [isLocationOutOfBounds, setIsLocationOutOfBounds] = useState(false);
+    // Location-first only (see locationFirst).
+    const [mapsLoaded, setMapsLoaded] = useState(false);
+    const [regionOutlines, setRegionOutlines] = useState<RegionOutline[] | null>(null);
+    const [spot, setSpot] = useState<{ address: string; lat: number; lng: number } | null>(null);
+    const [spotInfo, setSpotInfo] = useState<LocationResolution | null>(null);
+    const [spotLoading, setSpotLoading] = useState(false);
+    const [spotError, setSpotError] = useState<string | null>(null);
+    const [movedNotice, setMovedNotice] = useState<string | null>(null);
+    const [submittedHandler, setSubmittedHandler] = useState<string | null>(null);
+    const spotSeq = useRef(0);
 
 
     // Load Maps API key and configuration
@@ -443,7 +481,8 @@ export default function ResidentPortal() {
             if (config.township_boundary) {
                 setTownshipBoundary(config.township_boundary);
             }
-        }).catch(() => { });
+            if (config.region_outlines?.length) setRegionOutlines(config.region_outlines);
+        }).catch(() => { }).finally(() => setMapsLoaded(true));
 
         // Load custom map layers (public endpoint)
         api.getMapLayers().then((layers) => {
@@ -459,8 +498,17 @@ export default function ResidentPortal() {
     }, [language]);
 
     const loadServices = async () => {
+        if (locationFirstRef.current) {
+            // Categories belong to a spot here; reload the current one's.
+            if (spot) void chooseSpot(spot);
+            else setIsLoading(false);
+            return;
+        }
         try {
             const data = await api.getServices();
+            // Settings can arrive after this went out; a location-first page
+            // must not have its spot's list replaced by the spot-less one.
+            if (locationFirstRef.current) return;
             setServices(data);
         } catch (err) {
             console.error('Failed to load services:', err);
@@ -476,6 +524,47 @@ export default function ResidentPortal() {
             setAllRequests(requests as unknown as ServiceRequest[]);
         }).catch(() => { });
     }, []);
+
+    /**
+     * Location-first: the resident put the pin down (or moved it). Find the
+     * town and that spot's problems. Returns what it found, or null when a
+     * newer pin overtook it or the lookup failed.
+     */
+    const chooseSpot = useCallback(async (loc: { address: string; lat: number | null; lng: number | null }) => {
+        if (loc.lat == null || loc.lng == null) return null;
+        const seq = ++spotSeq.current;
+        const here = { address: loc.address, lat: loc.lat, lng: loc.lng };
+        setSpot(here);
+        setSpotLoading(true);
+        setSpotError(null);
+        try {
+            const info = await api.resolveLocation(here.lat, here.lng);
+            if (seq !== spotSeq.current) return null;
+            const list = info.status === 'outside' ? [] : await api.getServices({ lat: here.lat, lng: here.lng });
+            if (seq !== spotSeq.current) return null;
+            setSpotInfo(info);
+            setServices(list);
+            const name = info.place?.name;
+            announce(
+                info.status === 'member' ? `This falls within ${name}. Choose the problem.`
+                    : info.status === 'non_member' ? `${name} isn't part of this service. Its contact details are shown.`
+                        : 'That spot is outside the area this service covers.',
+            );
+            return { info, list };
+        } catch {
+            if (seq === spotSeq.current) {
+                setSpotInfo(null);
+                setServices([]);
+                setSpotError("We couldn't look up that spot. Try again in a moment.");
+            }
+            return null;
+        } finally {
+            if (seq === spotSeq.current) {
+                setSpotLoading(false);
+                setIsLoading(false);
+            }
+        }
+    }, [announce]);
 
     const filteredServices = services.filter(
         (s) =>
@@ -579,12 +668,49 @@ export default function ResidentPortal() {
         return true;
     }
 
+    /** Location-first: the form starts with the spot already chosen. */
+    function applySpotTo(service: ServiceDefinition) {
+        if (!locationFirstRef.current || !spot) return;
+        setMovedNotice(null);
+        setLocation({ ...spot });
+        setFormData((prev) => ({ ...prev, address: spot.address, lat: spot.lat, long: spot.lng }));
+        void checkRoadBasedBlocking(service, spot.lat, spot.lng);
+    }
+
+    /** Location-first: the pin moved on the form. A different town (or a spot
+     *  where this problem is not offered) means choosing the problem again;
+     *  what the resident typed is kept. */
+    async function handleFormPinMoved(loc: { address: string; lat: number | null; lng: number | null }) {
+        const before = spotInfo?.key;
+        const code = selectedService?.service_code;
+        const found = await chooseSpot(loc);
+        if (!found) return;
+        const stillHere = found.list.some((s) => s.service_code === code);
+        if (found.info.key === before && stillHere) return;
+        const name = found.info.place?.name;
+        setMovedNotice(found.info.status === 'outside'
+            ? 'That spot is outside the area this service covers. Choose a spot inside the outline.'
+            : `That spot is in ${name}. Choose the problem again for this spot.`);
+        endVisit('back');
+        setSelectedService(null);
+        setIsBlocked(false);
+        setBlockMessage('');
+        setBlockContacts([]);
+        setBlockJurisdiction(null);
+        setDetectedRoad(null);
+        pendingStepFocus.current = 'categories';
+        setStep('categories');
+        updateHash('');
+        scrollToTop('instant');
+    }
+
     const handleSelectService = (service: ServiceDefinition) => withViewTransition(() => {
         setSelectedService(service);
         if (!restoreDraftFor(service)) {
             setFormData((prev) => ({ ...prev, service_code: service.service_code }));
         }
         applyServiceRouting(service);
+        applySpotTo(service);
 
         pendingStepFocus.current = 'form';
         setStep('form');
@@ -790,6 +916,10 @@ export default function ResidentPortal() {
                 custom_fields: customAnswers,
             }, inlineFallback);
             setSubmittedId(result.service_request_id);
+            // Location-first: who has it, said for information only.
+            setSubmittedHandler(
+                (result as ServiceRequest & { handled_by?: { name?: string } }).handled_by?.name || null,
+            );
             // Filed after all: a redirect earlier in this visit does not count.
             endVisit('filed');
             setSubmittedPhotosHeld(result.photos_pending_review ?? 0);
@@ -810,7 +940,10 @@ export default function ResidentPortal() {
             scrollToTop('instant');
         } catch (err) {
             console.error('Failed to submit request:', err);
-            setFormErrors({ submit: "Your request wasn't submitted. Try again." });
+            // Location-first: the front door's reason (the spot moved out of a
+            // town, a town did not answer) is the useful part.
+            const reason = locationFirst ? (err as Error)?.message : '';
+            setFormErrors({ submit: reason || "Your request wasn't submitted. Try again." });
         } finally {
             setIsSubmitting(false);
         }
@@ -872,7 +1005,16 @@ export default function ResidentPortal() {
 
     // "Submit Another Request" replaces the #success entry, as it always has,
     // so Back from the fresh home page does not land on a dead confirmation.
-    const handleReset = () => goHome({ replace: true });
+    const handleReset = () => {
+        if (locationFirst) {
+            spotSeq.current++;
+            setSpot(null);
+            setSpotInfo(null);
+            setServices([]);
+            setMovedNotice(null);
+        }
+        goHome({ replace: true });
+    };
 
     /* Keep the in-progress report in this tab's sessionStorage so following
      * the Terms link (or a reload) does not lose it. Only while a form is on
@@ -920,14 +1062,17 @@ export default function ResidentPortal() {
             >
                 {/* Language selector */}
                 {translationEnabled && <LanguageSelector />}
-                <div className="relative">
-                    <Link
-                        to="/login"
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white text-xs md:text-sm font-medium transition-all border border-white/10 hover:border-white/20 no-underline decoration-transparent"
-                    >
-                        Staff Login
-                    </Link>
-                </div>
+                {/* No staff side on a location-first front door. */}
+                {!locationFirst && (
+                    <div className="relative">
+                        <Link
+                            to="/login"
+                            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white text-xs md:text-sm font-medium transition-all border border-white/10 hover:border-white/20 no-underline decoration-transparent"
+                        >
+                            Staff Login
+                        </Link>
+                    </div>
+                )}
             </SiteHeader>
 
             {/* Non-Emergency Disclaimer Modal - Friendly Welcome Design */}
@@ -1088,7 +1233,9 @@ export default function ResidentPortal() {
                                         transition={{ delay: 0.3 }}
                                         className="text-lg text-white/60 max-w-xl mx-auto"
                                     >
-                                        {"Report issues, request services, and help make our community better. Select a category below to get started."}
+                                        {locationFirst
+                                            ? "Report issues, request services, and help make our community better. Start with where the problem is."
+                                            : "Report issues, request services, and help make our community better. Select a category below to get started."}
                                     </motion.p>
 
                                     {/* Search */}
@@ -1140,38 +1287,170 @@ export default function ResidentPortal() {
                                     </motion.div>
                                 </div>
 
-                                {/* Service Categories Grid */}
-                                {isLoading ? (
-                                    <CategoryGridSkeleton />
-                                ) : (
-                                    <motion.div
-                                        initial={{ opacity: 0 }}
-                                        animate={{ opacity: 1 }}
-                                        transition={{ delay: 0.5 }}
-                                        className={CATEGORY_GRID_CLASS}
-                                    >
-                                        {filteredServices.map((service, index) => (
-                                            <motion.div
-                                                key={service.id}
-                                                initial={{ opacity: 0, y: 20 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                transition={{ delay: 0.1 * index }}
+                                {locationFirst ? (
+                                    <div className="space-y-6">
+                                        {movedNotice && (
+                                            <div
+                                                role="status"
+                                                className="max-w-3xl mx-auto p-4 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-100 text-sm"
                                             >
-                                                <CategoryCard
-                                                    name={service.service_name}
-                                                    description={service.description}
-                                                    icon={service.icon}
-                                                    onSelect={() => handleSelectService(service)}
-                                                />
-                                            </motion.div>
-                                        ))}
-                                    </motion.div>
-                                )}
+                                                {movedNotice}
+                                            </div>
+                                        )}
 
-                                {filteredServices.length === 0 && !isLoading && (
-                                    <div className="text-center py-12">
-                                        <p className="text-white/60">No services found matching your search.</p>
+                                        {/* Where the category grid sits on a town's portal:
+                                            the spot comes first here, and decides which
+                                            problems are offered. */}
+                                        <motion.section
+                                            initial={{ opacity: 0, y: 20 }}
+                                            animate={{ opacity: 1, y: 0 }}
+                                            transition={{ delay: 0.5 }}
+                                            aria-labelledby="where-heading"
+                                            data-testid="where-card"
+                                            className="glass-card rounded-3xl border border-white/10 p-4 sm:p-6 space-y-4 max-w-3xl mx-auto"
+                                        >
+                                            <div className="flex items-start gap-3">
+                                                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-primary-400/30 bg-primary-500/15 text-primary-200" aria-hidden="true">
+                                                    <MapPin className="h-5 w-5" />
+                                                </span>
+                                                <div className="min-w-0">
+                                                    <h2 id="where-heading" className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
+                                                        Where is the problem?
+                                                    </h2>
+                                                    <p className="text-sm text-white/60 mt-0.5">
+                                                        Search for an address, use your location, or tap the map.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            {mapsLoaded ? (
+                                                <LocationPicker
+                                                    config={mapConfig}
+                                                    townshipBoundary={townshipBoundary}
+                                                    regionOutlines={regionOutlines}
+                                                    value={spot ?? { address: '', lat: null, lng: null }}
+                                                    defaultZoom={12}
+                                                    onChange={(loc) => {
+                                                        setMovedNotice(null);
+                                                        void chooseSpot(loc);
+                                                    }}
+                                                    placeholder="Search for an address or tap the map..."
+                                                />
+                                            ) : (
+                                                <div className="h-12 rounded-xl bg-white/5 animate-pulse" aria-hidden="true" />
+                                            )}
+                                        </motion.section>
+
+                                        {spotError && (
+                                            <div role="alert" className="max-w-3xl mx-auto p-4 rounded-xl bg-red-500/20 border border-red-500/30 text-red-200">
+                                                {spotError}
+                                            </div>
+                                        )}
+
+                                        {spotInfo && !spotLoading && (
+                                            <div className="max-w-3xl mx-auto space-y-4">
+                                                {spotInfo.status === 'member' && spotInfo.place && (
+                                                    <WithinTownCard place={spotInfo.place} />
+                                                )}
+                                                {spotInfo.status === 'non_member' && spotInfo.notice && (
+                                                    <RedirectNotice
+                                                        variant="service"
+                                                        jurisdiction={spotInfo.notice.jurisdiction}
+                                                        message={spotInfo.notice.message}
+                                                        messageIsDefault={spotInfo.notice.message_is_default}
+                                                        contacts={spotInfo.notice.contacts.map((c) => ({
+                                                            name: c.name || '', phone: c.phone || '',
+                                                            email: c.email || '', url: c.url || '',
+                                                        }))}
+                                                    />
+                                                )}
+                                                {spotInfo.status === 'outside' && (
+                                                    <div role="status" className="p-4 rounded-xl bg-red-500/20 border border-red-500/30 text-red-200">
+                                                        That spot is outside the area this service covers. Choose a spot inside the outline.
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {spotLoading && <CategoryGridSkeleton />}
+
+                                        {spotInfo && spotInfo.status !== 'outside' && !spotLoading && !spotError && (
+                                            services.length > 0 ? (
+                                                <div className="space-y-4">
+                                                    <h2 className="text-lg sm:text-xl font-semibold text-white text-center">
+                                                        {spotInfo.status === 'member'
+                                                            ? 'What is the problem?'
+                                                            : 'You can still report these here'}
+                                                    </h2>
+                                                    <motion.div
+                                                        initial={{ opacity: 0 }}
+                                                        animate={{ opacity: 1 }}
+                                                        className={CATEGORY_GRID_CLASS}
+                                                    >
+                                                        {filteredServices.map((service, index) => (
+                                                            <motion.div
+                                                                key={service.id}
+                                                                initial={{ opacity: 0, y: 20 }}
+                                                                animate={{ opacity: 1, y: 0 }}
+                                                                transition={{ delay: 0.04 * index }}
+                                                            >
+                                                                <CategoryCard
+                                                                    name={service.service_name}
+                                                                    description={service.description}
+                                                                    icon={service.icon}
+                                                                    onSelect={() => handleSelectService(service)}
+                                                                />
+                                                            </motion.div>
+                                                        ))}
+                                                    </motion.div>
+                                                    {filteredServices.length === 0 && (
+                                                        <div className="text-center py-12">
+                                                            <p className="text-white/60">No services found matching your search.</p>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : (
+                                                <p className="text-center text-white/60 max-w-3xl mx-auto">
+                                                    Nothing at this spot can be reported here. Use the contact details above.
+                                                </p>
+                                            )
+                                        )}
                                     </div>
+                                ) : (
+                                    <>
+                                    {/* Service Categories Grid */}
+                                    {isLoading ? (
+                                        <CategoryGridSkeleton />
+                                    ) : (
+                                        <motion.div
+                                            initial={{ opacity: 0 }}
+                                            animate={{ opacity: 1 }}
+                                            transition={{ delay: 0.5 }}
+                                            className={CATEGORY_GRID_CLASS}
+                                        >
+                                            {filteredServices.map((service, index) => (
+                                                <motion.div
+                                                    key={service.id}
+                                                    initial={{ opacity: 0, y: 20 }}
+                                                    animate={{ opacity: 1, y: 0 }}
+                                                    transition={{ delay: 0.1 * index }}
+                                                >
+                                                    <CategoryCard
+                                                        name={service.service_name}
+                                                        description={service.description}
+                                                        icon={service.icon}
+                                                        onSelect={() => handleSelectService(service)}
+                                                    />
+                                                </motion.div>
+                                            ))}
+                                        </motion.div>
+                                    )}
+
+                                    {filteredServices.length === 0 && !isLoading && (
+                                        <div className="text-center py-12">
+                                            <p className="text-white/60">No services found matching your search.</p>
+                                        </div>
+                                    )}
+                                    </>
                                 )}
 
                                 {/* Community Map Section */}
@@ -1380,6 +1659,7 @@ export default function ResidentPortal() {
                                                         <LocationPicker
                                                             config={mapConfig}
                                                             townshipBoundary={townshipBoundary}
+                                                            regionOutlines={locationFirst ? regionOutlines : undefined}
                                                             customLayers={mapLayers.filter(layer => {
                                                                 // Check if layer is visible
                                                                 if ((layer as any).visible_on_map === false) return false;
@@ -1409,6 +1689,7 @@ export default function ResidentPortal() {
                                                                     newLocation.lat ?? undefined,
                                                                     newLocation.lng ?? undefined,
                                                                 );
+                                                                if (locationFirst) void handleFormPinMoved(newLocation);
                                                             }}
                                                             placeholder="Search for an address or click on the map..."
                                                         />
@@ -1784,7 +2065,9 @@ export default function ResidentPortal() {
                                 <SuccessCard
                                     headingRef={stepHeadingRef.success}
                                     title="Request submitted"
-                                    message="Thank you. We've received your request and staff will review it."
+                                    message={locationFirst && submittedHandler
+                                        ? `${submittedHandler} has your report. Thank you; staff will review it.`
+                                        : "Thank you. We've received your request and staff will review it."}
                                     requestId={submittedId}
                                 >
                                     {/* The one moment the resident can be told, and the

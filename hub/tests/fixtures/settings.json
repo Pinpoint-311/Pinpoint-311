@@ -1,0 +1,21 @@
+{
+ "township_name": "Hamilton Township",
+ "logo_url": null,
+ "favicon_url": null,
+ "hero_text": "How can we help?",
+ "primary_color": "#1d4ed8",
+ "modules": {
+  "research_portal": true,
+  "unlisted_reports": true
+ },
+ "platform_feedback_email": null,
+ "research_packs": {},
+ "social_links": [],
+ "privacy_policy": null,
+ "terms_of_service": null,
+ "accessibility_statement": null,
+ "public_archive_days": null,
+ "registration_prompt_dismissed": false,
+ "id": 1,
+ "updated_at": "2026-11-10T10:00:06.079318Z"
+}
