@@ -11,6 +11,14 @@ resident ── hub ──┬── Town A's Pinpoint   (Open311 GeoReport v2 + 
                   └── County's Pinpoint   (county roads, from every town)
 ```
 
+The page residents see is built from the **town portal's own React
+components** (`frontend/`, second Vite entry `frontdoor.html` →
+`src/frontdoor/`), so the county front door looks and behaves like a town's
+Pinpoint portal: the same header and non-emergency banner, address box and
+map (LocationPicker), category cards, form fields, photo picker, redirect
+notice and confirmation screen. It is one page served at `/`, `/find` and
+`/county`, fed by the hub's API below.
+
 The code is generic. Everything place-specific (county, towns, URLs, road
 owners, contacts) comes from a JSON config file and environment variables at
 deploy time. `config.example.json` and `example/*.geojson` describe a
@@ -18,9 +26,11 @@ deploy time. `config.example.json` and `example/*.geojson` describe a
 
 ## How a report flows
 
-1. **Where.** Address search (US Census geocoder, proxied by the hub, results
-   limited to the county bounding box and cached in memory), "Use my location",
-   or a pin on the map. The map is optional: address search alone is enough.
+1. **Where.** The portal's LocationPicker: address search, "Use my location",
+   or a pin on the map. Map and address search are the front-door member's
+   own (its map provider and geocoder, through the relayed `/api/gis/*`
+   calls below); answers outside the county bounding box are dropped. Without
+   a working map the address box alone is enough.
 2. **Resolve.** Point-in-polygon against the municipalities GeoJSON.
    - Inside a **member** town: "*Town* will handle this."
    - Inside a **non-member** town: that town's contacts (phone, website, its
@@ -41,8 +51,11 @@ deploy time. `config.example.json` and `example/*.geojson` describe a
      the agency's contacts; nothing is filed;
    - otherwise the town keeps it.
 5. **Details.** Description (10–4000 characters; Pinpoint's own minimum is
-   10), the category's questions by datatype, up to 3 photos (resized in the
-   browser to 1600 px JPEG), optional name, email and phone, language.
+   10), the category's questions by datatype (the portal's question fields),
+   up to 3 photos (checked and blurred at pick time by the front-door member,
+   like the portal; sent resized in the browser to 1600 px JPEG, and screened
+   again by the town that files them), optional name, email and phone,
+   language.
 6. **Submit.** The hub re-runs the location and road rules itself, validates
    answers and photos, and makes **one** server-to-server
    `POST {base_url}/api/open311/v2/requests.json` with the member's api_key.
@@ -75,6 +88,20 @@ town's choice.
 | POST | `/api/submit` | See below. 6/min per IP, body ≤ 10 MB. |
 | GET | `/api/find?id=[&redirect=true]` | JSON with the tracking URL, or 302 to it. |
 | GET | `/api/overview?towns=a,b&category=&status=open,closed&from=YYYY-MM-DD&to=` | County view data. |
+| GET | `/api/gis/config` | Relayed to the front-door member: its public map settings (provider, browser key). |
+| GET | `/api/gis/geocode?address=` | Relayed; an answer outside the bbox becomes 404. 30/min per IP. |
+| GET | `/api/gis/reverse-geocode?lat=&lng=` | Relayed; only inside the bbox. 30/min per IP. |
+| POST | `/api/open311/v2/photos/screen` | Relayed (multipart, ≤ 13 MB): the portal's pick-time photo check. 12/min per IP. |
+
+The four relayed paths are the only Pinpoint paths the shared portal
+components call on the front door. They are explicit routes, so nothing else
+is forwarded: every other `/api/` path is the hub's own or a 404. The relay
+sends the parameters the route accepted (and the photo body) to
+`frontdoor.member`'s `base_url`, with the hub's User-Agent and the resident's
+address as the only `X-Forwarded-For` entry (so the town's per-caller limits
+count residents, not the hub). It never forwards the browser's cookies,
+`Authorization` or other headers, and never an api_key. Only a JSON answer is
+passed back (`Cache-Control: no-store`); anything else is a 502.
 
 `POST /api/submit` takes the category the resident **picked**
 (`member`, `service_code`) plus `target_member` / `target_service_code` (what
@@ -141,7 +168,14 @@ image). Relative geodata paths are resolved against the config file's folder.
   "proxy_trusted_cidrs": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"],
   "noindex": false,          // true: X-Robots-Tag noindex + robots.txt Disallow /
   "overview_days": 90,
-  "strings": {"en": {"key": "override"}, "es": {}}  // any key in static/js/strings.js
+  "strings": {"en": {"key": "override"}, "es": {}},  // any key in frontend/src/frontdoor/strings.ts
+  "frontdoor": {
+    "member": "<id>",          // whose public Pinpoint endpoints the page's map, address search and
+                               // photo check use (default: the county member, else the first)
+    "map_provider": "esri"     // google | esri | azure | apple | null: the map vendor the CSP admits.
+                               // Must match that member's provider (the hub logs a warning if not);
+                               // null = no map, the address box still works.
+  }
 }
 ```
 
@@ -156,6 +190,7 @@ Environment:
 | --- | --- | --- |
 | `HUB_CONFIG` | `/config/config.json` | config file |
 | `HUB_DB_PATH` | `/data/hub.sqlite3` | reference-number index |
+| `HUB_WEB_DIR` | `/app/web` | the built front door (`frontdoor.html`, `assets/`) |
 | `HUB_KEY_*` | — | one per member, named by `api_key_env` |
 | `FORWARDED_ALLOW_IPS` | Docker/private ranges | uvicorn `--forwarded-allow-ips` |
 | `PORT` | `8080` | |
@@ -164,23 +199,33 @@ Environment:
 Each member needs an Open311 API key created in its Pinpoint admin
 (Open311 settings) and its partner sharing switched on for the county view.
 
+The front-door member's map key is used from the hub's domain: if it is
+restricted by HTTP referrer (Google) or origin (Apple MapKit token, Esri key
+referrers), add the hub's domain to that allow-list.
+
 ## Running
 
 Local, against the fictional example (towns will be "unavailable" unless you
 point `base_url`s at real or fake Pinpoints):
 
 ```sh
+(cd frontend && npm ci && npx vite build --config vite.frontdoor.config.ts)
 cd hub
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-HUB_CONFIG=config.example.json HUB_DB_PATH=./hub.sqlite3 \
+HUB_CONFIG=config.example.json HUB_DB_PATH=./hub.sqlite3 HUB_WEB_DIR=../frontend/dist-frontdoor \
   .venv/bin/uvicorn app.main:app --port 8080
 .venv/bin/python -m pytest -q        # offline; no network needed
 ```
 
-Docker:
+For page work, `npx vite --config vite.frontdoor.config.ts` (in `frontend/`)
+serves `http://localhost:5174/frontdoor.html` with hot reload and proxies
+`/api` to the hub on :8080. Page tests: `npx vitest run src/frontdoor`.
+
+Docker, from the **repository root** (the image builds the page from
+`frontend/` in a node stage; `hub/Dockerfile.dockerignore` limits the context):
 
 ```sh
-docker build -t pinpoint-hub hub/
+docker build -f hub/Dockerfile -t pinpoint-hub .
 docker run -d --name hub -p 127.0.0.1:8080:8080 \
   -v /srv/hub/config:/config:ro -v hub-data:/data \
   -e HUB_KEY_COUNTY=… -e HUB_KEY_TOWN_A=… pinpoint-hub
@@ -215,30 +260,26 @@ names as `base_url` so reports never leave the host.
   `X-Forwarded-For` is believed only when the peer is in
   `proxy_trusted_cidrs`, walking from the right past trusted hops.
   Run a single process (the limiter and caches are per process).
-- **Headers** on every response: CSP `default-src 'self'` with scripts and
-  styles only from self + `cdnjs.cloudflare.com` (Leaflet 1.9.4, pinned with
-  SRI), images from self + `server.arcgisonline.com` (Esri tiles), no inline
-  script, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+- **Headers** on every response: CSP `default-src 'self'`, no inline script,
+  fonts bundled (self). With `frontdoor.map_provider` set, that one vendor's
+  SDK, tile, font and API hosts are added (the same hosts the town portal's
+  Caddyfile policy admits for it), plus `'unsafe-eval'` for the SDK, inline
+  styles (the SDKs inject `<style>`; the shared map popups use style
+  attributes) and `worker-src blob:`. Without a map provider: self only,
+  `worker-src 'none'`. `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: strict-origin-when-cross-origin`,
   `Permissions-Policy: geolocation=(self)`, optional `X-Robots-Tag: noindex`.
   HSTS is left to the proxy.
 - **No duplicate filing**: one POST per submit, no automatic retry; a 2xx
   without an id is reported as "may have been received, call before retrying".
-- **Frontend** builds the DOM with `textContent` only (no `innerHTML` with
-  data); links from upstream data are limited to http(s).
-- **Leaflet SRI**: the hashes in `static/*.html` are the sha256 values Leaflet
-  publishes for 1.9.4's `leaflet.js` / `leaflet.css`; cdnjs serves the npm
-  files unchanged. Check once per upgrade:
-  `curl -s https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js | openssl dgst -sha256 -binary | base64`.
-  If they ever mismatch the browser refuses the script and the page falls back
-  to address search without a map.
+- **Frontend**: React (the portal's components), so upstream text is rendered
+  as text; links from upstream data are limited to http(s).
 
 ## Accessibility
 
-Landmarks (header/nav/main/footer), skip link, one `h1` per step with focus
-moved to it on every step change, a polite live region announcing steps and
-results, labels on every control, errors tied with `aria-describedby` plus an
-error summary that receives focus, keyboard-operable address search as the
-map alternative, 44 px targets, 16 px inputs (no iOS zoom), colours at ≥ 4.5:1
-on the indigo background, `prefers-reduced-motion` and forced-colors support.
-Works at 320 px wide with no horizontal scroll.
+The page inherits the town portal's accessibility work with its components
+(labelled controls, the address combobox as the map alternative, the photo
+picker's focus handling, the redirect notice, reduced motion). On top of
+that: landmarks, a skip link, one `h1` per step with focus moved to it on every
+step change, steps and results announced through the shared live region, and
+an error summary that receives focus and links to each field.

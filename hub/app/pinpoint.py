@@ -199,6 +199,8 @@ class Pinpoint:
                 "service_code": str(s["service_code"]),
                 "service_name": str(s.get("service_name") or s["service_code"]),
                 "description": (str(s["description"]) if s.get("description") else None),
+                # The portal's icon name, when the town's services.json carries one.
+                "icon": (str(s["icon"])[:60] if isinstance(s.get("icon"), str) and s["icon"] else None),
                 "metadata": s.get("metadata", True) is not False,
                 "attributes": [],
                 "location_mode": None,
@@ -307,6 +309,30 @@ class Pinpoint:
         # Failures are cached too (for the 60 s), so a dead town is not re-hit
         # by every page view.
         return await self.partner_cache.get((mid, since), fetch)
+
+    # -- the page's shared portal components ---------------------------------
+    async def relay(self, mid: str, method: str, path: str, *, params: Optional[dict] = None,
+                    content: Optional[bytes] = None, content_type: Optional[str] = None,
+                    client_ip: Optional[str] = None, timeout: float = 10.0) -> Optional[httpx.Response]:
+        """One public, unauthenticated Pinpoint call made on the browser's behalf.
+
+        Only what the town needs goes with it: the parameters the hub's route
+        accepted, a photo body, and the resident's address as the single
+        X-Forwarded-For entry, so the town's per-caller limits count residents
+        rather than the hub. Never the browser's cookies, Authorization header
+        or anything else it sent, and never an api_key. None when unreachable.
+        """
+        headers = {}
+        if content_type:
+            headers["Content-Type"] = content_type
+        if client_ip:
+            headers["X-Forwarded-For"] = client_ip
+        try:
+            return await self.client.request(method, self._url(mid, path), params=params, content=content,
+                                             headers=headers, timeout=httpx.Timeout(timeout))
+        except httpx.HTTPError as exc:
+            log.warning("member unreachable", extra={"member": mid, "path": path, "error": type(exc).__name__})
+            return None
 
     # -- find --------------------------------------------------------------
     async def probe_token(self, mid: str, srid: str) -> bool:

@@ -11,6 +11,7 @@ from typing import Deque, Dict, Iterable, List, Optional, Tuple
 LIMITS: Dict[str, Tuple[int, float]] = {
     "submit": (6, 60.0),
     "geocode": (30, 60.0),
+    "photo": (12, 60.0),
     "default": (120, 60.0),
 }
 _MAX_KEYS = 50_000
@@ -88,6 +89,8 @@ def bucket_for(method: str, path: str) -> Optional[str]:
         return None
     if path == "/api/submit" and method == "POST":
         return "submit"
-    if path == "/api/geocode":
+    if path in ("/api/geocode", "/api/gis/geocode", "/api/gis/reverse-geocode"):
         return "geocode"
+    if path == "/api/open311/v2/photos/screen":
+        return "photo"
     return "default"

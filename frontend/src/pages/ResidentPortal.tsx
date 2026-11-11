@@ -9,7 +9,7 @@ import {
     CheckCircle2,
     Send,
     SignpostBig,
-    Sparkles, Home,
+    Sparkles,
     Phone,
     ClipboardList,
     Globe,
@@ -18,7 +18,6 @@ import {
     Youtube,
     Twitter,
     Linkedin,
-    AlertTriangle,
     Search,
     MapPinOff,
     EyeOff,
@@ -26,6 +25,9 @@ import {
 } from 'lucide-react';
 import { Button, Input, Textarea, Card, Chip, Checkbox } from '../components/ui';
 import LocationPicker from '../components/LocationPicker';
+import SiteHeader from '../components/SiteHeader';
+import CategoryCard, { CategoryGridSkeleton, CATEGORY_GRID_CLASS } from '../components/CategoryCard';
+import SuccessCard, { SUCCESS_ACTION_CLASS } from '../components/SuccessCard';
 import PhotoUpload from '../components/PhotoUpload';
 import { usePhotoAttachments } from '../hooks/usePhotoAttachments';
 import { filterPhoneInput, isValidPhone } from '../utils/phone';
@@ -911,59 +913,22 @@ export default function ResidentPortal() {
            than the phone -- it could be nudged sideways. Clip, not hidden, so the
            sticky header keeps sticking (clip creates no scroll container). */
         <div className="min-h-screen flex flex-col overflow-x-clip">
-            {/* Header Container - Reorders on mobile (banner first, then nav) */}
-            <div className="site-header flex flex-col-reverse md:flex-col sticky top-0 z-40">
-                {/* Navigation - Clean Mobile Header */}
-                <nav className="glass-sidebar py-3 md:py-4 px-4 md:px-6 flex items-center justify-between relative z-10" aria-label="Main navigation">
-                    <button
-                        onClick={() => goHome()}
-                        className="flex items-center gap-2 md:gap-3 hover:opacity-80 transition-opacity cursor-pointer"
-                        aria-label="Go to home page"
+            <SiteHeader
+                name={settings?.township_name || 'Municipality 311'}
+                logoUrl={settings?.logo_url}
+                onHome={() => goHome()}
+            >
+                {/* Language selector */}
+                {translationEnabled && <LanguageSelector />}
+                <div className="relative">
+                    <Link
+                        to="/login"
+                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white text-xs md:text-sm font-medium transition-all border border-white/10 hover:border-white/20 no-underline decoration-transparent"
                     >
-                        {settings?.logo_url ? (
-                            <img src={settings.logo_url} alt="Logo" className="h-8 md:h-10 w-auto" />
-                        ) : (
-                            <div className="w-8 h-8 md:w-10 md:h-10 rounded-xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center">
-                                <Home className="w-4 h-4 md:w-6 md:h-6 text-white" />
-                            </div>
-                        )}
-                        {/* A brand mark inside the home button, not a page heading.
-                            As an <h1> it produced two level-one headings on every
-                            view, and the button's own aria-label overrode it, so the
-                            heading a screen-reader user reached said "Go to home page"
-                            (WCAG 1.3.1 / 2.4.6). The page's single <h1> lives in
-                            <main>, where it names the view. */}
-                        <span className="text-lg md:text-xl font-semibold text-white hidden sm:block" data-no-translate>
-                            {settings?.township_name || 'Municipality 311'}
-                        </span>
-                    </button>
-
-                    <div className="flex items-center gap-2 md:gap-4">
-                        {/* Language selector */}
-                        {translationEnabled && <LanguageSelector />}
-                        <div className="relative">
-                            <Link
-                                to="/login"
-                                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/70 hover:text-white text-xs md:text-sm font-medium transition-all border border-white/10 hover:border-white/20 no-underline decoration-transparent"
-                            >
-                                Staff Login
-                            </Link>
-                        </div>
-                    </div>
-                </nav>
-
-                {/* Persistent Non-Emergency Warning Banner */}
-                <div className="bg-slate-900/95 backdrop-blur-sm">
-                    <div className="bg-gradient-to-r from-amber-500/30 via-orange-500/30 to-red-500/30 border-b border-amber-500/30">
-                        <div className="max-w-6xl mx-auto px-4 py-2 flex items-center justify-center gap-2 text-center">
-                            <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                            <p className="text-amber-200 text-sm">
-                                <strong>Non-Emergency Only</strong> — For police, fire, or medical emergencies, call <strong className="text-white">911</strong>
-                            </p>
-                        </div>
-                    </div>
+                        Staff Login
+                    </Link>
                 </div>
-            </div>
+            </SiteHeader>
 
             {/* Non-Emergency Disclaimer Modal - Friendly Welcome Design */}
             <AnimatePresence>
@@ -1177,27 +1142,13 @@ export default function ResidentPortal() {
 
                                 {/* Service Categories Grid */}
                                 {isLoading ? (
-                                    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4" role="status" aria-label="Loading services">
-                                        {Array.from({ length: 8 }).map((_, i) => (
-                                            <div key={i} className="rounded-2xl border border-white/10 bg-white/5 p-4 sm:p-6 animate-pulse">
-                                                <div className="w-12 h-12 rounded-xl bg-white/10 mb-4" />
-                                                <div className="h-4 bg-white/10 rounded w-3/4 mb-2" />
-                                                <div className="h-3 bg-white/[.06] rounded w-full mb-1" />
-                                                <div className="h-3 bg-white/[.06] rounded w-2/3" />
-                                            </div>
-                                        ))}
-                                        <span className="sr-only">Loading service categories...</span>
-                                    </div>
+                                    <CategoryGridSkeleton />
                                 ) : (
                                     <motion.div
                                         initial={{ opacity: 0 }}
                                         animate={{ opacity: 1 }}
                                         transition={{ delay: 0.5 }}
-                                        /* Two across on a phone. One across, every category was a
-                                           card about 250 px tall, and the eighth sat four screens
-                                           down: most residents report from a phone, and most of
-                                           them had to scroll past six categories to find theirs. */
-                                        className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4"
+                                        className={CATEGORY_GRID_CLASS}
                                     >
                                         {filteredServices.map((service, index) => (
                                             <motion.div
@@ -1206,23 +1157,12 @@ export default function ResidentPortal() {
                                                 animate={{ opacity: 1, y: 0 }}
                                                 transition={{ delay: 0.1 * index }}
                                             >
-                                                <Card
-                                                    hover
-                                                    onClick={() => handleSelectService(service)}
-                                                    className="h-full !p-4 sm:!p-6"
-                                                >
-                                                    <div className="flex flex-col items-center text-center space-y-2 sm:space-y-3">
-                                                        <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-primary-500/30 to-primary-600/30 flex items-center justify-center text-primary-300">
-                                                            {getIcon(service.icon)}
-                                                        </div>
-                                                        <h3 className="font-semibold text-white text-[15px] sm:text-base leading-snug text-balance">
-                                                            {service.service_name}
-                                                        </h3>
-                                                        <p className="text-xs sm:text-sm text-white/50 line-clamp-2">
-                                                            {service.description}
-                                                        </p>
-                                                    </div>
-                                                </Card>
+                                                <CategoryCard
+                                                    name={service.service_name}
+                                                    description={service.description}
+                                                    icon={service.icon}
+                                                    onSelect={() => handleSelectService(service)}
+                                                />
                                             </motion.div>
                                         ))}
                                     </motion.div>
@@ -1841,33 +1781,12 @@ export default function ResidentPortal() {
                                 animate={{ opacity: 1, scale: 1 }}
                                 className="max-w-lg mx-auto text-center space-y-8 py-12"
                             >
-                                <motion.div
-                                    initial={{ scale: 0 }}
-                                    animate={{ scale: 1 }}
-                                    transition={{ type: 'spring', delay: 0.2 }}
-                                    className="w-24 h-24 mx-auto rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center glow-effect"
-                                    style={{ boxShadow: '0 0 60px rgba(34, 197, 94, 0.4)' }}
+                                <SuccessCard
+                                    headingRef={stepHeadingRef.success}
+                                    title="Request submitted"
+                                    message="Thank you. We've received your request and staff will review it."
+                                    requestId={submittedId}
                                 >
-                                    <CheckCircle2 className="w-12 h-12 text-green-400" />
-                                </motion.div>
-
-                                <div className="space-y-4">
-                                    <h1
-                                        ref={stepHeadingRef.success}
-                                        tabIndex={-1}
-                                        className="text-3xl font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 rounded-lg"
-                                    >
-                                        Request submitted
-                                    </h1>
-                                    <p className="text-white/60">
-                                        Thank you. We've received your request and staff will review it.
-                                    </p>
-                                    {submittedId && (
-                                        <div className="inline-block px-4 py-2 rounded-lg bg-white/10 border border-white/20">
-                                            <span className="text-white/50 text-sm">Request ID: </span>
-                                            <span className="font-mono text-white font-medium">{submittedId}</span>
-                                        </div>
-                                    )}
                                     {/* The one moment the resident can be told, and the
                                         only one they will notice: their report is filed
                                         and the photo they attached is not on it. Said
@@ -1892,7 +1811,7 @@ export default function ResidentPortal() {
                                             </p>
                                         </div>
                                     )}
-                                </div>
+                                </SuccessCard>
 
                                 <div className="space-y-3">
                                     {/* Tracking is the thing a resident actually
@@ -1919,11 +1838,7 @@ export default function ResidentPortal() {
                                                     scrollToTop('instant');
                                                 });
                                             }}
-                                            className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl px-6 py-4 font-semibold text-white
-                                                       bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-400 hover:to-primary-500
-                                                       border border-white/15 shadow-[0_10px_35px_rgba(59,130,246,0.35)]
-                                                       transition-all hover:shadow-[0_14px_45px_rgba(59,130,246,0.45)] hover:-translate-y-0.5
-                                                       focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                                            className={SUCCESS_ACTION_CLASS}
                                         >
                                             <Search className="w-5 h-5" aria-hidden="true" />
                                             Track this request

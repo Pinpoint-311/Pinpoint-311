@@ -63,11 +63,25 @@ class FakePinpoint:
         self.partner: Dict[str, Callable[[httpx.Request], httpx.Response]] = {}
         self.tokens: Dict[str, set] = {}
         self.calls = []
+        self.requests = []  # the full httpx.Request, for header checks
+        self.gis = {"map_provider": "esri", "map_credentials": {"apiKey": "browser-key"},
+                    "map_provider_missing": [], "township_boundary": None}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host.replace("-backend", "")
         path = request.url.path
         self.calls.append((request.method, host, path))
+        self.requests.append(request)
+        if path == "/api/gis/config":
+            return httpx.Response(200, json=self.gis)
+        if path == "/api/gis/geocode":
+            far = "far" in request.url.params.get("address", "")
+            return httpx.Response(200, json={"lat": 10.0 if far else 40.18, "lng": -74.98,
+                                             "formatted_address": "1 Main St", "place_id": None})
+        if path == "/api/gis/reverse-geocode":
+            return httpx.Response(200, json={"lat": 40.18, "lng": -74.98, "formatted_address": "1 Main St"})
+        if path == "/api/open311/v2/photos/screen" and request.method == "POST":
+            return httpx.Response(200, json={"handle": "h1", "status": "ready"})
         svc = self.services.get(host, default_services())
         if path == "/api/open311/v2/services.json":
             return httpx.Response(200, json=svc["list"])
@@ -111,7 +125,19 @@ def geocode_answer():
 
 
 @pytest.fixture
-def client(cfg, fake, geocode_answer, tmp_path):
+def web_dir(tmp_path):
+    """Stands in for the built front door (frontend/frontdoor.html)."""
+    d = tmp_path / "web"
+    (d / "assets").mkdir(parents=True)
+    (d / "frontdoor.html").write_text(
+        '<!doctype html><html><head><script type="module" src="/assets/frontdoor-x.js"></script>'
+        '</head><body><div id="root"></div></body></html>')
+    (d / "assets" / "frontdoor-x.js").write_text("export {};")
+    return d
+
+
+@pytest.fixture
+def client(cfg, fake, geocode_answer, tmp_path, web_dir):
     def geo_handler(request):
         geocode_answer["calls"] += 1
         a = geocode_answer["answer"]
@@ -122,7 +148,7 @@ def client(cfg, fake, geocode_answer, tmp_path):
     keys = {mid: f"key-{mid}" for mid in cfg.members}
     app = create_app(cfg, keys=keys, db_path=str(tmp_path / "hub.sqlite3"),
                      transport=httpx.MockTransport(fake.handler),
-                     geocode_transport=httpx.MockTransport(geo_handler))
+                     geocode_transport=httpx.MockTransport(geo_handler), web_dir=web_dir)
     with TestClient(app, client=("203.0.113.9", 5555)) as c:
         c.hub = app.state.hub
         yield c

@@ -6,3 +6,4 @@ dist
 dist-probe
 .env
 .env.*
+dist-frontdoor

@@ -96,5 +96,6 @@
   "proxy_trusted_cidrs": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
   "noindex": true,
   "overview_days": 90,
-  "strings": {}
+  "strings": {},
+  "frontdoor": {"member": "lakemoor", "map_provider": "esri"}
 }

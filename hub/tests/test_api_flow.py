@@ -15,10 +15,11 @@ def test_config_has_no_secrets(client):
 
 
 def test_security_headers(client):
-    for path in ("/", "/api/config", "/static/js/report.js", "/api/nope"):
+    for path in ("/", "/api/config", "/assets/frontdoor-x.js", "/static/favicon.svg", "/api/nope"):
         r = client.get(path)
         csp = r.headers["content-security-policy"]
-        assert "frame-ancestors 'none'" in csp and "'unsafe-inline'" not in csp
+        policy = dict(d.strip().split(" ", 1) for d in csp.split(";"))
+        assert policy["frame-ancestors"] == "'none'" and "'unsafe-inline'" not in policy["script-src"]
         assert r.headers["x-content-type-options"] == "nosniff"
         assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
         assert "geolocation=(self)" in r.headers["permissions-policy"]
@@ -121,6 +122,16 @@ def test_pages(client):
         r = client.get(p)
         assert r.status_code == 200 and "<script" in r.text
         assert "<script>" not in r.text  # no inline scripts
+    assert client.get("/assets/frontdoor-x.js").status_code == 200
+    assert client.get("/static/report.js").status_code == 404  # the old hand-built UI is gone
+
+
+def test_unbuilt_page_says_so(cfg, tmp_path):
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+    app = create_app(cfg, keys={}, db_path=str(tmp_path / "x.sqlite3"), web_dir=tmp_path / "empty")
+    with TestClient(app) as c:
+        assert c.get("/").status_code == 503
 
 
 def test_health(client):

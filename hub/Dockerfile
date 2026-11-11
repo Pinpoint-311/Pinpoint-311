@@ -1,5 +1,28 @@
 # Regional 311 hub: one county-wide front door that files each report with
 # the right town's own Pinpoint 311.
+#
+# Build from the REPOSITORY ROOT (the page is built from frontend/):
+#   docker build -f hub/Dockerfile -t pinpoint-hub .
+# hub/Dockerfile.dockerignore keeps the context to what the two stages read.
+
+# ---- the page: the town portal's own components, built as a second entry
+# (frontend/frontdoor.html). Same node image and `npm ci` as frontend/Dockerfile.
+FROM node:20-alpine AS web
+
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm ci
+
+COPY frontend/ ./
+# Typecheck like the portal's build, then only the front-door entry. The
+# licence notices for everything bundled ship beside it.
+RUN mkdir -p public \
+ && node scripts/generate-licenses.mjs \
+ && npx tsc --noEmit -p tsconfig.json \
+ && npx vite build --config vite.frontdoor.config.ts \
+ && cp public/third-party-licenses.txt dist-frontdoor/
+
+# ---- the hub
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -8,6 +31,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HUB_CONFIG=/config/config.json \
     HUB_DB_PATH=/data/hub.sqlite3 \
+    HUB_WEB_DIR=/app/web \
     PORT=8080 \
     FORWARDED_ALLOW_IPS=127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 
@@ -17,13 +41,15 @@ RUN groupadd --system --gid 10001 hub \
  && chown hub:hub /data
 
 WORKDIR /app
-COPY requirements.txt .
+COPY hub/requirements.txt .
 # --no-deps: requirements.txt pins the whole tree; a missing pin fails the build
 # instead of silently resolving whatever is newest.
 RUN pip install --no-deps -r requirements.txt && pip check
 
-COPY app ./app
-COPY static ./static
+COPY hub/app ./app
+COPY hub/static ./static
+# Only the front door's build output: frontdoor.html, assets/, licence notices.
+COPY --from=web /app/dist-frontdoor ./web
 
 USER hub
 VOLUME ["/data"]

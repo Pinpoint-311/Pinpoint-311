@@ -1,6 +1,8 @@
-// Every user-facing string, in English and Spanish. {name} placeholders are
-// filled by t(). Deployments can override any key through config "strings".
-export const STRINGS = {
+// Every string the front door writes itself, in English and Spanish. {name}
+// placeholders are filled by t(). Deployments can override any key through the
+// hub config's "strings". (The shared portal components keep their own English
+// wording, as they do on the town portal.)
+export const STRINGS: Record<string, Record<string, string>> = {
   en: {
     lang_name: 'English',
     skip: 'Skip to main content',
@@ -182,6 +184,13 @@ export const STRINGS = {
     view_on: 'View on {town}\'s site',
     updated_at: 'Updated {time}',
     no_location: 'No location shared',
+    emergency_only: 'Non-Emergency Only',
+    emergency_call: 'For police, fire, or medical emergencies, call',
+    pick_from_list: 'Pick an address from the list, or tap the map, so we know exactly where it is.',
+    photos_blocked_submit: 'One of your photos can\'t be used. Remove it and send again.',
+    photos_checking: 'Checking your photos…',
+    phone_bad: 'Please enter a phone number with digits only, or leave it blank.',
+    photos_shrink_failed: 'One of your photos couldn\'t be prepared. Remove it or choose another.',
   },
   es: {
     lang_name: 'Español',
@@ -364,5 +373,23 @@ export const STRINGS = {
     view_on: 'Ver en el sitio de {town}',
     updated_at: 'Actualizado {time}',
     no_location: 'Sin ubicación compartida',
+    emergency_only: 'Solo para casos que no son emergencias',
+    emergency_call: 'Para policía, bomberos o emergencias médicas, llame al',
+    pick_from_list: 'Elija una dirección de la lista o toque el mapa, para saber exactamente dónde es.',
+    photos_blocked_submit: 'Una de sus fotos no se puede usar. Quítela y envíe de nuevo.',
+    photos_checking: 'Revisando sus fotos…',
+    phone_bad: 'Escriba un teléfono solo con números o déjelo en blanco.',
+    photos_shrink_failed: 'No pudimos preparar una de sus fotos. Quítela o elija otra.',
   },
 };
+
+export type Translate = (key: string, vars?: Record<string, string | number | null | undefined>) => string;
+
+/** t() for one language, with the deployment's overrides on top. */
+export function translator(lang: string, overrides: Record<string, Record<string, string>> = {}): Translate {
+    const table = { ...STRINGS.en, ...(overrides.en || {}), ...(STRINGS[lang] || {}), ...(overrides[lang] || {}) };
+    return (key, vars = {}) => (table[key] ?? key).replace(/\{(\w+)\}/g, (m, name) => {
+        const v = vars[name];
+        return v !== undefined && v !== null ? String(v) : m;
+    });
+}

@@ -32,27 +32,84 @@ from .store import RequestIndex
 
 log = logging.getLogger("hub")
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+HUB_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = HUB_DIR / "static"  # favicon only
+# The built front door (frontend/frontdoor.html and its assets); see the Dockerfile.
+WEB_DIR = Path(os.environ.get("HUB_WEB_DIR") or HUB_DIR / "web")
 SUBMIT_BODY_MAX = 10 * 1024 * 1024
+PHOTO_BODY_MAX = 13 * 1024 * 1024  # the town's screen takes photos up to 12 MB
 OTHER_BODY_MAX = 64 * 1024
-LEAFLET_HOST = "https://cdnjs.cloudflare.com"
-TILE_HOST = "https://server.arcgisonline.com"
 
-CSP = "; ".join([
-    "default-src 'self'",
-    f"script-src 'self' {LEAFLET_HOST}",
-    f"style-src 'self' {LEAFLET_HOST}",
-    f"img-src 'self' data: blob: {TILE_HOST} {LEAFLET_HOST}",
-    "connect-src 'self'",
-    "font-src 'self'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-    "manifest-src 'self'",
-    "worker-src 'none'",
-])
+# What each map vendor's SDK loads, as the town portal's own policy (Caddyfile)
+# admits it. Only the vendor named in frontdoor.map_provider is let in.
+MAP_CSP: Dict[str, Dict[str, str]] = {
+    "google": {
+        "script": "https://maps.googleapis.com https://*.gstatic.com",
+        "style": "https://fonts.googleapis.com",
+        "font": "https://fonts.gstatic.com",
+        "img": "https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com",
+        "connect": "https://maps.googleapis.com https://places.googleapis.com https://*.googleapis.com "
+                   "https://*.gstatic.com",
+        "worker": "blob:",
+    },
+    "esri": {
+        "script": "https://js.arcgis.com",
+        "style": "https://js.arcgis.com",
+        "font": "https://js.arcgis.com",
+        "img": "https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com",
+        # blob:/data: too: the SDK fetches its own generated sprites and workers.
+        "connect": "https://js.arcgis.com https://*.arcgis.com https://*.arcgisonline.com blob: data:",
+        "worker": "'self' blob: https://js.arcgis.com",
+    },
+    "azure": {
+        "script": "https://atlas.microsoft.com",
+        "style": "https://atlas.microsoft.com",
+        "font": "https://atlas.microsoft.com",
+        "img": "https://atlas.microsoft.com https://*.atlas.microsoft.com",
+        "connect": "https://atlas.microsoft.com https://*.atlas.microsoft.com blob: data:",
+        "worker": "'self' blob: https://atlas.microsoft.com",
+    },
+    "apple": {
+        "script": "https://cdn.apple-mapkit.com",
+        "style": "",
+        "font": "",
+        "img": "https://cdn.apple-mapkit.com https://*.apple-mapkit.com",
+        "connect": "https://cdn.apple-mapkit.com https://*.apple-mapkit.com",
+        "worker": "blob:",
+    },
+}
 
+
+def build_csp(map_provider: Optional[str]) -> str:
+    """Self only, plus one map vendor when the page has a map.
+
+    With a map: the vendor's hosts, 'unsafe-eval' (the SDKs need it; the town
+    portal grants it for the same reason), and inline styles (the SDKs inject
+    <style> and the shared map popups set style attributes). Never inline
+    script: the page has none.
+    """
+    v = MAP_CSP.get(map_provider or "")
+
+    def src(*parts: str) -> str:
+        return " ".join(p for p in parts if p)
+
+    return "; ".join([
+        "default-src 'self'",
+        src("script-src 'self'", v and "'unsafe-eval'", v and v["script"]),
+        src("style-src 'self'", v and "'unsafe-inline'", v and v["style"]),
+        src("img-src 'self' data: blob:", v and v["img"]),
+        src("connect-src 'self'", v and v["connect"]),
+        src("font-src 'self'", v and v["font"]),
+        src("worker-src", v["worker"] if v else "'none'"),
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+        "manifest-src 'self'",
+    ])
+
+
+PHOTO_SCREEN = "/api/open311/v2/photos/screen"
 _SRID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$")
 
 
@@ -158,7 +215,8 @@ class Guard:
                         {"error": "rate_limited", "message": "Too many requests. Please wait a moment and try again.",
                          "retry_after": wait}, status_code=429, headers={"Retry-After": str(wait)}))
 
-            cap = SUBMIT_BODY_MAX if path == "/api/submit" else OTHER_BODY_MAX
+            cap = (SUBMIT_BODY_MAX if path == "/api/submit" else
+                   PHOTO_BODY_MAX if path == PHOTO_SCREEN else OTHER_BODY_MAX)
             declared = headers.get("content-length")
             if declared is not None:
                 try:
@@ -193,7 +251,7 @@ class Guard:
         finally:
             if path != "/health":
                 log.info("request", extra={
-                    "method": method, "path": path if path.startswith(("/api/", "/static/")) or path in (
+                    "method": method, "path": path if path.startswith(("/api/", "/static/", "/assets/")) or path in (
                         "/", "/find", "/county") else "(other)",
                     "status": status_holder["status"],
                     "ms": int((time.monotonic() - started) * 1000)})
@@ -215,7 +273,7 @@ class Hub:
         self.limiter = SlidingWindow()
         self.client_ip = ClientIP(cfg.proxy_trusted_cidrs)
         hdrs = [
-            ("content-security-policy", CSP),
+            ("content-security-policy", build_csp(cfg.frontdoor.map_provider)),
             ("x-content-type-options", "nosniff"),
             ("referrer-policy", "strict-origin-when-cross-origin"),
             ("permissions-policy", "geolocation=(self), camera=(), microphone=(), payment=(), usb=()"),
@@ -405,8 +463,11 @@ _STATUSES = {"open", "in_progress", "closed"}
 def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Optional[str]]] = None,
                db_path: Optional[str] = None, transport: Optional[httpx.AsyncBaseTransport] = None,
                geocode_transport: Optional[httpx.AsyncBaseTransport] = None,
-               geo: Optional[GeoIndex] = None) -> FastAPI:
+               geo: Optional[GeoIndex] = None, web_dir: Optional[Path] = None) -> FastAPI:
     setup_logging()
+    web_dir = Path(web_dir or WEB_DIR)
+    if not (web_dir / "frontdoor.html").is_file():
+        log.error("front door not built", extra={"dir": str(web_dir)})
     cfg = cfg or load_config()
     keys = read_api_keys(cfg) if keys is None else keys
     db_path = db_path or os.environ.get("HUB_DB_PATH", "/data/hub.sqlite3")
@@ -430,17 +491,24 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         return JSONResponse({"error": "invalid", "message": "Please check the highlighted fields.",
                              "fields": fields[:20]}, status_code=422)
 
-    # ---- pages
-    def page(name: str):
-        async def handler():
-            return FileResponse(STATIC_DIR / name, media_type="text/html",
-                                headers={"Cache-Control": "no-cache"})
-        return handler
+    # ---- pages: one built page (frontend/frontdoor.html) for all three views
+    async def page():
+        index = web_dir / "frontdoor.html"
+        if not index.is_file():
+            return PlainTextResponse("This site is not built yet.", status_code=503)
+        return FileResponse(index, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
-    app.get("/", include_in_schema=False)(page("index.html"))
-    app.get("/find", include_in_schema=False)(page("find.html"))
-    app.get("/county", include_in_schema=False)(page("county.html"))
+    for route in ("/", "/find", "/county"):
+        app.get(route, include_in_schema=False)(page)
+    app.mount("/assets", StaticFiles(directory=web_dir / "assets", check_dir=False), name="assets")
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/third-party-licenses.txt", include_in_schema=False)
+    async def licenses():
+        f = web_dir / "third-party-licenses.txt"
+        if not f.is_file():
+            return _err(404, "not_found", "Not found.")
+        return FileResponse(f, media_type="text/plain; charset=utf-8")
 
     @app.get("/robots.txt", include_in_schema=False)
     async def robots():
@@ -686,6 +754,73 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                        "by_status": by_status},
             "requests": rows,
         }
+
+    # ---- the shared portal components' own Pinpoint calls
+    # The page is built from the town portal's components, and a few of them
+    # call Pinpoint's public API themselves: the map settings, address search
+    # and the photo check. Exactly these four are relayed, to one member
+    # (frontdoor.member); every other /api/ path is the hub's own or a 404.
+    warned = {"provider": False}
+
+    async def relay(request: Request, path: str, *, params: Optional[dict] = None,
+                    body: bool = False, timeout: float = 10.0):
+        mid = cfg.portal_member()
+        peer = request.client.host if request.client else None
+        resp = await hub.pinpoint.relay(
+            mid, request.method, path, params=params,
+            content=await request.body() if body else None,
+            content_type=request.headers.get("content-type") if body else None,
+            client_ip=hub.client_ip.resolve(peer, request.headers.get("x-forwarded-for")),
+            timeout=timeout)
+        if resp is None:
+            return _err(502, "unavailable", f"{cfg.members[mid].display_name}'s system didn't respond.")
+        if not resp.headers.get("content-type", "").startswith("application/json"):
+            return _err(502, "bad_response", "Unexpected answer from the town's system.")
+        return Response(resp.content, status_code=resp.status_code, media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+
+    def inside(resp: Response) -> Response:
+        """A geocoder answer outside the county reads as no answer."""
+        if resp.status_code == 200:
+            try:
+                d = json.loads(resp.body)
+                ok = cfg.county.contains(float(d["lat"]), float(d["lng"]))
+            except (ValueError, KeyError, TypeError):
+                ok = False
+            if not ok:
+                return JSONResponse({"detail": "Could not geocode address"}, status_code=404)
+        return resp
+
+    @app.get("/api/gis/config")
+    async def gis_config(request: Request):
+        resp = await relay(request, "/api/gis/config")
+        if resp.status_code == 200 and not warned["provider"]:
+            try:
+                provider = json.loads(resp.body).get("map_provider")
+            except (ValueError, AttributeError):
+                provider = None
+            if provider and provider != cfg.frontdoor.map_provider:
+                warned["provider"] = True
+                log.warning("frontdoor.map_provider does not match the member's map provider; "
+                            "the page's CSP will block its map", extra={"member": cfg.portal_member()})
+        return resp
+
+    @app.get("/api/gis/geocode")
+    async def gis_geocode(request: Request, address: str = Query(min_length=1, max_length=300)):
+        return inside(await relay(request, "/api/gis/geocode", params={"address": address}))
+
+    @app.get("/api/gis/reverse-geocode")
+    async def gis_reverse_geocode(request: Request, lat: float = Query(ge=-90, le=90),
+                                  lng: float = Query(ge=-180, le=180)):
+        if not cfg.county.contains(lat, lng):
+            return JSONResponse({"detail": "Could not reverse geocode coordinates"}, status_code=404)
+        return await relay(request, "/api/gis/reverse-geocode", params={"lat": lat, "lng": lng})
+
+    @app.post(PHOTO_SCREEN)
+    async def photo_screen(request: Request):
+        if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+            return _err(415, "bad_type", "Send the photo as a file upload.")
+        return await relay(request, PHOTO_SCREEN, body=True, timeout=30.0)
 
     app.add_middleware(Guard, hub=hub)
     return app

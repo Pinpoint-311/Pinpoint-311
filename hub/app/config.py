@@ -11,7 +11,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -149,6 +149,17 @@ class RoadOwner(_Strict):
         return per.get(code) or self.category_map.get(code) or self.default_category
 
 
+class FrontDoor(_Strict):
+    """The page itself: which member's public endpoints back the shared portal
+    components (map settings, address search, photo check), and which map
+    vendor the Content-Security-Policy admits."""
+    # Defaults to the county member, else the first member.
+    member: Optional[str] = None
+    # Must match the map provider that member's Pinpoint is set to; None
+    # admits no map vendor (the address box still works, without a map).
+    map_provider: Optional[Literal["google", "esri", "azure", "apple"]] = None
+
+
 class HubConfig(_Strict):
     county: County
     geodata: GeoData
@@ -161,6 +172,7 @@ class HubConfig(_Strict):
     overview_days: int = Field(90, ge=1, le=366)
     # Optional per-language overrides of UI strings: {"en": {"key": "text"}}.
     strings: Dict[str, Dict[str, str]] = {}
+    frontdoor: FrontDoor = FrontDoor()
 
     @field_validator("members", "agencies")
     @classmethod
@@ -181,6 +193,8 @@ class HubConfig(_Strict):
     def _refs(self):
         if not self.members:
             raise ValueError("at least one member is required")
+        if self.frontdoor.member and self.frontdoor.member not in self.members:
+            raise ValueError(f"frontdoor.member {self.frontdoor.member!r} is not a member")
         for code, owner in self.road_owners.items():
             if owner.member and owner.member not in self.members:
                 raise ValueError(f"road_owners[{code}].member {owner.member!r} is not a member")
@@ -204,6 +218,10 @@ class HubConfig(_Strict):
             if m.municipality == name:
                 return mid
         return None
+
+    def portal_member(self) -> str:
+        """The member whose public Pinpoint endpoints the page's shared components use."""
+        return self.frontdoor.member or self.county_member() or next(iter(self.members))
 
     def county_member(self) -> Optional[str]:
         for mid, m in self.members.items():
