@@ -584,7 +584,8 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         for m, lst in zip(mids, lists):
             for r in lst or []:
                 remember_owner(str(r["service_request_id"]), m)
-                rows.append(r)
+                # Which town has it, for the tracker's town filter.
+                rows.append({**r, "agency_name": cfg.members[m].display_name})
         rows.sort(key=lambda r: str(r.get("requested_datetime") or ""), reverse=True)
         return JSONResponse(rows, headers={"Cache-Control": "no-cache"})
 

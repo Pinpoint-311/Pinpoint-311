@@ -324,7 +324,9 @@ def test_tracker_list_merges_sharing_towns(portal, fake):
     fake.partner["dunmore"] = lambda req: httpx.Response(403, json={"detail": {"error": "not_shared"}})
     got = portal.get("/api/open311/v2/public/requests", headers=BROWSER).json()
     assert [r["service_request_id"] for r in got] == [rows[0]["service_request_id"], rows[1]["service_request_id"]]
-    assert got[0] == rows[0]  # the town's own public fields, untouched
+    # the town's own public fields, untouched, plus which town has it
+    assert got[0] == {**rows[0], "agency_name": "Alder Township"}
+    assert got[1]["agency_name"] == "Lakemoor County"
     for req in fake.requests:
         if req.url.path == "/api/open311/v2/public/requests":
             assert_clean(req)

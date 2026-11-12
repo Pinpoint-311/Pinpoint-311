@@ -241,6 +241,9 @@ export interface PublicServiceRequest {
     completion_photo_url: string | null;
     assigned_to: string | null;
     assigned_department_name: string | null;
+    /** The town that has the request. Only a front door that merges several
+     *  towns' lists sends it; a town's own list never does. */
+    agency_name?: string | null;
 }
 
 /** A photo the redactor could not clear, waiting on a staff decision. */

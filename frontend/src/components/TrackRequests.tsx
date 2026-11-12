@@ -19,6 +19,7 @@ import {
     Star,
     Users,
     UserCircle,
+    Landmark,
 } from 'lucide-react';
 import { Card, Input, Button, Textarea, Chip } from './ui';
 import { humanize } from '../utils/humanize';
@@ -105,6 +106,9 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
     const [requests, setRequests] = useState<PublicServiceRequest[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+    // Only a front door that merges several towns' lists tags rows with a
+    // town (agency_name); on a town's own portal this stays empty and hidden.
+    const [townFilter, setTownFilter] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedRequest, setSelectedRequest] = useState<PublicServiceRequest | null>(null);
     const [comments, setComments] = useState<RequestComment[]>([]);
@@ -373,14 +377,20 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
     };
 
 
-    const filteredRequests = requests.filter((r) => {
+    const towns = useMemo(
+        () => [...new Set(requests.map(r => r.agency_name).filter((n): n is string => !!n))].sort(),
+        [requests],
+    );
+    const townRequests = townFilter === 'all' ? requests : requests.filter(r => r.agency_name === townFilter);
+
+    const filteredRequests = townRequests.filter((r) => {
         // Filter by status
         if (statusFilter !== 'all' && r.status !== statusFilter) return false;
 
         // Filter by search query
         if (!searchQuery) return true;
         // "17 Slayback Drive" finds "17 Slayback Dr": see utils/searchMatch.
-        return matchesSearch(searchQuery, [r.service_request_id, r.service_name, r.address, r.description]);
+        return matchesSearch(searchQuery, [r.service_request_id, r.service_name, r.address, r.description, r.agency_name]);
     });
 
     const formatDate = (dateString: string | null) => {
@@ -884,6 +894,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
         const accessibleName = [
             request.service_name,
             request.address ? `at ${request.address}` : null,
+            request.agency_name ? `handled by ${request.agency_name}` : null,
             `status ${status.label}`,
             request.requested_datetime ? `opened ${formatShortDate(request.requested_datetime)}` : null,
             isMine ? 'submitted by you' : null,
@@ -946,6 +957,12 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                 <div className="flex items-center gap-2 text-white/60 mb-3">
                                     <MapPin className="w-4 h-4 flex-shrink-0" />
                                     <span className="truncate">{request.address}</span>
+                                </div>
+                            )}
+                            {request.agency_name && towns.length > 1 && (
+                                <div className="flex items-center gap-2 text-white/60 mb-3">
+                                    <Landmark className="w-4 h-4 flex-shrink-0" />
+                                    <span className="truncate">{request.agency_name}</span>
                                 </div>
                             )}
                             <p className="text-white/50 line-clamp-2 mb-4">
@@ -1030,6 +1047,33 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                 </div>
             </div>
 
+            {towns.length > 1 && (
+                <div className="mb-4">
+                    <div
+                        role="group"
+                        aria-label="Filter by town"
+                        className="flex gap-1.5 md:gap-2 overflow-x-auto pb-1 -mx-1 px-1"
+                    >
+                        {['all', ...towns].map((town) => {
+                            const isActive = townFilter === town;
+                            return (
+                                <button
+                                    key={town}
+                                    onClick={() => setTownFilter(town)}
+                                    aria-pressed={isActive}
+                                    className={`flex-shrink-0 px-3 md:px-4 py-2 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all whitespace-nowrap ${isActive
+                                        ? 'bg-primary-500 text-white'
+                                        : 'bg-white/5 text-white/60 hover:bg-white/10 border border-transparent'
+                                        }`}
+                                >
+                                    {town === 'all' ? 'All towns' : town}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
             {/* Stats Summary - Compact on mobile */}
             <div className="grid grid-cols-3 gap-2 md:gap-4 mb-6">
                 {STAT_TILES.map(({ status, tile, count, label, mobileLabel }) => {
@@ -1047,7 +1091,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                             className={`p-2 md:p-4 rounded-xl md:rounded-2xl bg-gradient-to-br ${tile} border transition-all text-center group overflow-hidden ${isActive ? 'ring-2 ring-white/70' : ''}`}
                         >
                             <div className={`text-xl md:text-4xl font-bold ${count} group-hover:scale-110 transition-transform`}>
-                                {requests.filter(r => r.status === status).length}
+                                {townRequests.filter(r => r.status === status).length}
                             </div>
                             <div className="text-[10px] md:text-sm text-white/50 mt-1 truncate">
                                 <span className="hidden md:inline">{label}</span>
