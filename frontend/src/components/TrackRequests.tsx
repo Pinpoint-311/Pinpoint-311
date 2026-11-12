@@ -1053,7 +1053,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                         aria-label="Filter by town"
                         value={townFilter}
                         onChange={(e) => setTownFilter(e.target.value)}
-                        className="h-12 text-base"
+                        className="text-base"
                         options={[
                             { value: 'all', label: `All towns (${requests.length})` },
                             ...towns.map(town => ({
