@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render as rtlRender, screen, cleanup, within } from '@testing-library/react';
+import { render as rtlRender, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type React from 'react';
 
@@ -70,14 +70,14 @@ describe('TrackRequests town filter', () => {
         const user = userEvent.setup();
         render(<TrackRequests />);
 
-        const group = await screen.findByRole('group', { name: 'Filter by town' });
-        expect(within(group).getAllByRole('button').map(b => b.textContent))
-            .toEqual(['All towns', 'Ewing Township', 'Hamilton Township']);
+        const town = await screen.findByRole('combobox', { name: 'Filter by town' }) as HTMLSelectElement;
+        expect([...town.options].map(o => o.textContent))
+            .toEqual(['All towns (3)', 'Ewing Township (1)', 'Hamilton Township (2)']);
         expect(await screen.findByRole('button', { name: /Streetlight, at 1 Main St, handled by Ewing Township/ }))
             .toBeTruthy();
 
-        await user.click(within(group).getByRole('button', { name: 'Hamilton Township' }));
-        expect(within(group).getByRole('button', { name: 'Hamilton Township' }).getAttribute('aria-pressed')).toBe('true');
+        await user.selectOptions(town, 'Hamilton Township');
+        expect(town.value).toBe('Hamilton Township');
         expect(screen.queryByRole('button', { name: /^Streetlight,/ })).toBeNull();
         expect(screen.getByRole('button', { name: /^Pothole,/ })).toBeTruthy();
         expect(screen.getByRole('button', { name: /^Graffiti,/ })).toBeTruthy();
@@ -90,7 +90,7 @@ describe('TrackRequests town filter', () => {
         lists.rows = [row('REQ-1', 'Pothole', 'open'), row('REQ-2', 'Streetlight', 'open')];
         render(<TrackRequests />);
         await screen.findByRole('button', { name: /^Pothole,/ });
-        expect(screen.queryByRole('group', { name: 'Filter by town' })).toBeNull();
+        expect(screen.queryByRole('combobox', { name: 'Filter by town' })).toBeNull();
         expect(screen.queryByText(/handled by/)).toBeNull();
     });
 });

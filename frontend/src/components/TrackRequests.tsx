@@ -21,7 +21,7 @@ import {
     UserCircle,
     Landmark,
 } from 'lucide-react';
-import { Card, Input, Button, Textarea, Chip } from './ui';
+import { Card, Input, Button, Textarea, Chip, Select } from './ui';
 import { humanize } from '../utils/humanize';
 import { api } from '../services/api';
 import { useAnnounce } from '../context/AccessibilityContext';
@@ -1049,28 +1049,19 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
 
             {towns.length > 1 && (
                 <div className="mb-4">
-                    <div
-                        role="group"
+                    <Select
                         aria-label="Filter by town"
-                        className="flex gap-1.5 md:gap-2 overflow-x-auto pb-1 -mx-1 px-1"
-                    >
-                        {['all', ...towns].map((town) => {
-                            const isActive = townFilter === town;
-                            return (
-                                <button
-                                    key={town}
-                                    onClick={() => setTownFilter(town)}
-                                    aria-pressed={isActive}
-                                    className={`flex-shrink-0 px-3 md:px-4 py-2 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all whitespace-nowrap ${isActive
-                                        ? 'bg-primary-500 text-white'
-                                        : 'bg-white/5 text-white/60 hover:bg-white/10 border border-transparent'
-                                        }`}
-                                >
-                                    {town === 'all' ? 'All towns' : town}
-                                </button>
-                            );
-                        })}
-                    </div>
+                        value={townFilter}
+                        onChange={(e) => setTownFilter(e.target.value)}
+                        className="h-12 text-base"
+                        options={[
+                            { value: 'all', label: `All towns (${requests.length})` },
+                            ...towns.map(town => ({
+                                value: town,
+                                label: `${town} (${requests.filter(r => r.agency_name === town).length})`,
+                            })),
+                        ]}
+                    />
                 </div>
             )}
 
