@@ -1332,7 +1332,7 @@ export default function ManualIntake({
                                 value={staffNotes}
                                 onChange={e => setStaffNotes(e.target.value)}
                                 rows={2}
-                                helperText="Staff only. Never shown to the resident."
+                                helperText="Saved as the first internal comment. Staff only."
                                 className="min-h-[72px] resize-y"
                             />
                             <CheckboxCard

@@ -59,6 +59,7 @@ class Record:
         self.first_name, self.last_name = "Ada", "Lovelace"
         self.email, self.phone = "ada@example.org", "555-0100"
         self.archived_at = None
+        self.comments = []
         for k, v in kw.items():
             setattr(self, k, v)
 
@@ -293,3 +294,17 @@ def test_the_preamble_takes_no_statute_to_name():
     params = inspect.signature(preamble).parameters
     for gone in ("law", "state_name", "state_code"):
         assert gone not in params, f"preamble still accepts {gone}"
+
+
+def test_internal_notes_field_covers_old_notes_and_internal_comments():
+    from datetime import datetime, timezone
+    from app.services.records_export import build_row
+
+    class C:
+        def __init__(self, content, visibility, day):
+            self.content, self.visibility, self.username = content, visibility, "clerk"
+            self.created_at = datetime(2026, 11, day, tzinfo=timezone.utc)
+
+    rec = Record(comments=[C("Call back to confirm", "internal", 13), C("We're on it", "external", 14)])
+    assert build_row(rec, ["staff_notes"]) == ["Crew went twice; 2026-11-13 clerk: Call back to confirm"]
+    assert build_row(Record(staff_notes=None), ["staff_notes"]) == [None]

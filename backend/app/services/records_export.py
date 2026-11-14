@@ -76,7 +76,10 @@ FIELDS: List[Dict[str, Any]] = [
     {"id": "source", "label": "How it arrived", "attr": "source",
      "default": False, "sensitive": False},
     # Internal. Frequently exempt, and never a default.
-    {"id": "staff_notes", "label": "Internal staff notes", "attr": "staff_notes",
+    # Notes taken at intake are internal comments now; older ones are still in
+    # staff_notes. One field covers both, so a custodian asked for internal
+    # notes gets all of them. The id is unchanged so saved selections keep it.
+    {"id": "staff_notes", "label": "Internal staff notes and comments", "attr": "_internal_notes",
      "default": False, "sensitive": False,
      "note": "Internal working notes. Usually exempt — include only if the request covers them."},
     {"id": "assigned_to", "label": "Assigned staff member", "attr": "assigned_to",
@@ -174,6 +177,17 @@ def _value(record: Any, field_id: str) -> Any:
     if spec["attr"] == "_department":
         dept = getattr(record, "assigned_department", None)
         return getattr(dept, "name", None) if dept else None
+    if spec["attr"] == "_internal_notes":
+        parts = []
+        if getattr(record, "staff_notes", None):
+            parts.append(record.staff_notes)
+        for c in sorted(getattr(record, "comments", None) or [],
+                        key=lambda c: c.created_at or datetime.min.replace(tzinfo=timezone.utc)):
+            if getattr(c, "visibility", None) != "internal":
+                continue
+            when = c.created_at.date().isoformat() if c.created_at else ""
+            parts.append(f"{when} {c.username}: {c.content}".strip())
+        return "; ".join(parts) or None
     value = getattr(record, spec["attr"], None)
     if isinstance(value, datetime):
         if value.tzinfo is None:

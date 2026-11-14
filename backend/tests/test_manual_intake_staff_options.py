@@ -80,6 +80,11 @@ class _FakeDB:
     async def commit(self):
         self.commits += 1
 
+    async def flush(self):
+        for obj in self.added:
+            if getattr(obj, "id", None) is None:
+                obj.id = 1
+
     async def refresh(self, obj, *args, **kwargs):
         if getattr(obj, "id", None) is None:
             obj.id = 1
@@ -339,7 +344,7 @@ def pipeline(monkeypatch):
 
 
 def _clerk():
-    return _Row(username="clerk", role="staff")
+    return _Row(username="clerk", role="staff", id=9)
 
 
 @pytest.mark.asyncio
@@ -355,7 +360,14 @@ async def test_staff_choices_are_applied_and_audited_without_the_note(pipeline):
     assert sr.assigned_department_id == 2
     assert sr.assigned_to == "jdoe"
     assert sr.manual_priority_score == 8
-    assert sr.staff_notes == "Caller is the property owner"
+    # The clerk's note is the request's first internal comment, by them, with
+    # its "comment_added" timeline entry -- not a separate staff_notes field.
+    assert sr.staff_notes is None
+    comments = [o for o in db.added if type(o).__name__ == "RequestComment"]
+    assert [(c.content, c.visibility, c.username, c.user_id, c.service_request_id) for c in comments] == [
+        ("Caller is the property owner", "internal", "clerk", 9, sr.id)]
+    timeline = [o for o in db.added if type(o).__name__ == "RequestAuditLog"]
+    assert [(e.action, e.new_value, e.actor_name) for e in timeline] == [("comment_added", "internal", "clerk")]
     assert sr.source == "other"
 
     call = pipeline["finalize"][0]

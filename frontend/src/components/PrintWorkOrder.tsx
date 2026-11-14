@@ -342,13 +342,6 @@ export default function PrintWorkOrder({
             </div>
         ` : '';
 
-        // Build staff notes HTML
-        const staffNotesHtml = request.staff_notes ? `
-            <div class="section staff-notes">
-                <h3>${icons.notes} Staff Notes</h3>
-                <div class="notes-content">${request.staff_notes.replace(/\n/g, '<br/>')}</div>
-            </div>
-        ` : '';
 
         // Everything said about this report, in the order it was said.
         //
@@ -365,7 +358,17 @@ export default function PrintWorkOrder({
         //
         // Internal notes stay marked, because the difference matters when the
         // sheet is read aloud to a resident at the door.
-        const conversation = [...(comments || [])].sort((a, b) => {
+        // A note taken at intake before notes became comments still lives in
+        // staff_notes. It reads as what it was: the first internal note, by
+        // whoever logged the request, at the time it was logged.
+        const intakeNote = request.staff_notes ? [{
+            id: -1,
+            username: auditLog?.find(e => e.action === 'submitted' && e.actor_type === 'staff')?.actor_name || 'Staff',
+            content: request.staff_notes,
+            visibility: 'internal',
+            created_at: request.requested_datetime,
+        }] : [];
+        const conversation = [...intakeNote, ...(comments || [])].sort((a, b) => {
             const at = a.created_at ? Date.parse(a.created_at) : 0;
             const bt = b.created_at ? Date.parse(b.created_at) : 0;
             return at - bt;
@@ -376,15 +379,15 @@ export default function PrintWorkOrder({
                 <h3>${icons.comment} Conversation (${conversation.length})</h3>
                 <div class="comments-list">
                     ${conversation.map(c => {
-                        const internal = c.visibility === 'internal';
-                        const resident = c.username === 'Resident';
+                        // Every entry says what it is in words, so the sheet
+                        // reads the same photocopied in black and white.
+                        const kind = c.visibility === 'internal' ? 'internal'
+                            : c.username === 'Resident' ? 'resident' : 'public';
+                        const tag = { internal: 'Internal note', public: 'Public reply', resident: 'From resident' }[kind];
                         return `
-                        <div class="comment-item ${internal ? 'comment-internal' : ''}">
+                        <div class="comment-item comment-${kind}">
                             <div class="comment-header">
-                                <strong>${c.username}</strong>
-                                ${internal
-                                    ? '<span class="comment-tag">Internal — not shown to the resident</span>'
-                                    : (resident ? '<span class="comment-tag comment-tag-resident">Resident</span>' : '')}
+                                <span class="comment-who"><strong>${c.username}</strong><span class="comment-tag comment-tag-${kind}">${tag}</span></span>
                                 <span class="comment-date">${formatDate(c.created_at)}</span>
                             </div>
                             <div class="comment-body">${c.content.replace(/\n/g, '<br/>')}</div>
@@ -700,46 +703,38 @@ export default function PrintWorkOrder({
                         border-radius: 6px;
                         border-left: 4px solid #0284c7;
                     }
-                    .staff-notes {
-                        background: #fefce8;
-                        padding: 12px;
-                        border-radius: 6px;
-                        border-left: 4px solid #eab308;
-                    }
-                    .staff-notes .notes-content {
-                        background: #fefce8;
-                        padding: 8px;
-                        border-radius: 4px;
-                        white-space: pre-wrap;
-                    }
-                    .comment-internal {
-                        border-left: 3px solid #94a3b8;
-                        background: #f8fafc;
+                    .comment-who {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 8px;
+                        min-width: 0;
                     }
                     .comment-tag {
                         font-size: 9px;
+                        font-weight: 600;
                         text-transform: uppercase;
-                        letter-spacing: 0.04em;
-                        color: #475569;
-                        border: 1px solid #cbd5e1;
-                        border-radius: 3px;
-                        padding: 1px 5px;
-                        margin-left: 6px;
+                        letter-spacing: 0.05em;
+                        border: 1px solid;
+                        border-radius: 999px;
+                        padding: 1px 7px;
+                        white-space: nowrap;
                     }
-                    .comment-tag-resident {
-                        color: #1d4ed8;
-                        border-color: #bfdbfe;
-                    }
+                    .comment-internal { border-left: 4px solid #d97706; background: #fffbeb; }
+                    .comment-public { border-left: 4px solid #059669; background: #ffffff; }
+                    .comment-resident { border-left: 4px solid #2563eb; background: #eff6ff; }
+                    .comment-tag-internal { color: #92400e; border-color: #f59e0b; background: #fef3c7; }
+                    .comment-tag-public { color: #065f46; border-color: #10b981; background: #d1fae5; }
+                    .comment-tag-resident { color: #1e40af; border-color: #60a5fa; background: #dbeafe; }
                     .legal-hold-reason {
                         margin-top: 6px;
                         font-weight: 400;
                         font-size: 11px;
                     }
                     .comments-section {
-                        background: #f0fdf4;
+                        background: #f8fafc;
                         padding: 12px;
                         border-radius: 6px;
-                        border-left: 4px solid #22c55e;
+                        border: 1px solid #e5e7eb;
                     }
                     .comments-list {
                         display: flex;
@@ -747,22 +742,27 @@ export default function PrintWorkOrder({
                         gap: 8px;
                     }
                     .comment-item {
-                        padding: 8px;
-                        background: rgba(255,255,255,0.7);
+                        padding: 8px 10px;
                         border-radius: 4px;
-                        border: 1px solid #e5e7eb;
+                        border-top: 1px solid #e5e7eb;
+                        border-right: 1px solid #e5e7eb;
+                        border-bottom: 1px solid #e5e7eb;
+                        page-break-inside: avoid;
                     }
                     .comment-header {
                         display: flex;
                         justify-content: space-between;
+                        align-items: center;
+                        gap: 12px;
                         margin-bottom: 4px;
-                        font-size: 10px;
+                        font-size: 11px;
                     }
                     .comment-date {
                         color: #6b7280;
                     }
                     .comment-body {
-                        font-size: 11px;
+                        font-size: 12px;
+                        line-height: 1.45;
                     }
                     table {
                         width: 100%;
@@ -937,8 +937,7 @@ export default function PrintWorkOrder({
                 ${contextHtml}
                 ${photosHtml}
                 ${aiHtml}
-                ${staffNotesHtml}
-                ${commentsHtml}
+                                ${commentsHtml}
                 ${completionHtml}
 
                 <div class="section reporter">

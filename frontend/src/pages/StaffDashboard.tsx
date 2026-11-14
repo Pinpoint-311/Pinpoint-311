@@ -251,6 +251,21 @@ export default function StaffDashboard() {
     // Comments state
     const [comments, setComments] = useState<RequestComment[]>([]);
     const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
+    // A note taken at intake before notes became comments still lives in
+    // staff_notes; it is shown as what it was, the first internal comment, by
+    // whoever logged the request. (It was shown nowhere on screen before.)
+    const thread = useMemo<RequestComment[]>(() => {
+        const note = selectedRequest?.staff_notes?.trim();
+        if (!note) return comments;
+        const loggedBy = auditLog.find(e => e.action === 'submitted' && e.actor_type === 'staff')?.actor_name;
+        return [{
+            id: -1,
+            username: loggedBy || 'Staff',
+            content: note,
+            visibility: 'internal',
+            created_at: selectedRequest!.requested_datetime,
+        } as RequestComment, ...comments];
+    }, [comments, auditLog, selectedRequest]);
     const [newComment, setNewComment] = useState('');
     const [commentVisibility, setCommentVisibility] = useState<'internal' | 'external'>('internal');
     const [isSubmittingComment, setIsSubmittingComment] = useState(false);
@@ -4102,15 +4117,15 @@ export default function StaffDashboard() {
                                             <div className="flex items-center gap-2 mb-4 text-[11px] uppercase tracking-wider text-white/60 font-semibold">
                                                 <MessageSquare className="w-4 h-4 text-primary-200" aria-hidden="true" />
                                                 Comments
-                                                {comments.length > 0 && (
-                                                    <span className="px-2 py-0.5 rounded-2xl border border-white/15 bg-white/[0.07] text-white/70 tabular-nums normal-case tracking-normal">{comments.length}</span>
+                                                {thread.length > 0 && (
+                                                    <span className="px-2 py-0.5 rounded-2xl border border-white/15 bg-white/[0.07] text-white/70 tabular-nums normal-case tracking-normal">{thread.length}</span>
                                                 )}
                                             </div>
 
                                             {/* Comments List */}
-                                            {comments.length > 0 ? (
+                                            {thread.length > 0 ? (
                                                 <div className="space-y-3 max-h-72 overflow-y-auto mb-4 pr-1">
-                                                    {comments.map(c => (
+                                                    {thread.map(c => (
                                                         <CommentCard key={c.id} comment={c} showVisibility />
                                                     ))}
                                                 </div>

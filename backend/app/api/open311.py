@@ -2112,10 +2112,29 @@ async def create_manual_intake(
         assigned_department_id=assigned_department_id,
         assigned_to=assigned_to,
         manual_priority_score=intake_data.manual_priority_score,
-        staff_notes=staff_notes,
     )
 
     db.add(service_request)
+    if staff_notes:
+        # The clerk's note is the request's first internal comment, made the
+        # way any staff comment is: by them, timestamped, in the thread staff
+        # actually read. As a separate staff_notes field it printed on the
+        # work order and was shown nowhere on screen.
+        await db.flush()
+        db.add(RequestComment(
+            service_request_id=service_request.id,
+            user_id=current_user.id,
+            username=current_user.username,
+            content=staff_notes,
+            visibility="internal",
+        ))
+        db.add(RequestAuditLog(
+            service_request_id=service_request.id,
+            action="comment_added",
+            new_value="internal",
+            actor_type="staff",
+            actor_name=current_user.username,
+        ))
     await db.commit()
     await db.refresh(service_request)
 
