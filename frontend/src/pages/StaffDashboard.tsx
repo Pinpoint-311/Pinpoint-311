@@ -4125,30 +4125,38 @@ export default function StaffDashboard() {
 
                                             {/* Add Comment */}
                                             <div className={`rounded-2xl border transition-colors ${commentVisibility === 'internal' ? 'bg-amber-500/[0.04] border-amber-400/25' : 'bg-emerald-500/[0.04] border-emerald-400/25'}`}>
-                                                <div className="px-3.5 pt-3 flex items-center gap-2 flex-wrap">
-                                                    <div className="inline-flex rounded-xl bg-white/[0.05] border border-white/10 p-0.5" role="group" aria-label="Comment visibility">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setCommentVisibility('internal')}
-                                                            aria-pressed={commentVisibility === 'internal'}
-                                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${commentVisibility === 'internal' ? 'bg-gradient-to-r from-amber-500/25 to-orange-500/25 text-amber-200 shadow-sm' : 'text-white/60 hover:text-white/90'}`}
-                                                        >
-                                                            <Lock className="w-3 h-3" aria-hidden="true" />
-                                                            Internal note
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setCommentVisibility('external')}
-                                                            aria-pressed={commentVisibility === 'external'}
-                                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[10px] text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${commentVisibility === 'external' ? 'bg-gradient-to-r from-emerald-500/25 to-teal-500/25 text-emerald-200 shadow-sm' : 'text-white/60 hover:text-white/90'}`}
-                                                        >
-                                                            <Globe className="w-3 h-3" aria-hidden="true" />
-                                                            Public reply
-                                                        </button>
+                                                {/* Who will see this comment. The two choices carry real
+                                                    consequences, so the selected one has to be unmistakable:
+                                                    a filled, ringed pill with a check, not a faint tint.
+                                                    A public reply is on the public tracker for anyone, not
+                                                    only the reporter, and the line under it says so. */}
+                                                <div className="px-3.5 pt-3 space-y-2">
+                                                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/20 border border-white/10 p-1 shadow-[inset_0_1px_3px_rgba(0,0,0,0.25)]" role="group" aria-label="Comment visibility">
+                                                        {([
+                                                            { key: 'internal', icon: Lock, label: 'Internal note', on: 'bg-gradient-to-br from-amber-500/30 to-orange-500/20 text-amber-50 ring-1 ring-amber-300/70 shadow-lg shadow-amber-500/20', focus: 'focus-visible:ring-amber-300' },
+                                                            { key: 'external', icon: Globe, label: 'Public reply', on: 'bg-gradient-to-br from-emerald-500/30 to-teal-500/20 text-emerald-50 ring-1 ring-emerald-300/70 shadow-lg shadow-emerald-500/20', focus: 'focus-visible:ring-emerald-300' },
+                                                        ] as const).map(({ key, icon: Icon, label, on, focus }) => {
+                                                            const selected = commentVisibility === key;
+                                                            return (
+                                                                <button
+                                                                    key={key}
+                                                                    type="button"
+                                                                    onClick={() => setCommentVisibility(key)}
+                                                                    aria-pressed={selected}
+                                                                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 ${focus} ${selected ? on : 'text-white/70 hover:text-white hover:bg-white/[0.05]'}`}
+                                                                >
+                                                                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                                                                    {label}
+                                                                    {selected && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                                                                </button>
+                                                            );
+                                                        })}
                                                     </div>
-                                                    <span className={`text-[11px] ${commentVisibility === 'internal' ? 'text-amber-200/70' : 'text-emerald-200/70'}`}>
-                                                        {commentVisibility === 'internal' ? 'Staff only' : 'Visible to the reporter'}
-                                                    </span>
+                                                    <p className={`flex items-center gap-1.5 text-[11px] ${commentVisibility === 'internal' ? 'text-amber-200/90' : 'text-emerald-200/90'}`}>
+                                                        {commentVisibility === 'internal'
+                                                            ? <><Lock className="w-3 h-3" aria-hidden="true" />Only staff can see this</>
+                                                            : <><Globe className="w-3 h-3" aria-hidden="true" />Shown on the public tracker and emailed to the reporter</>}
+                                                    </p>
                                                 </div>
                                                 <div className="p-3.5 flex gap-2">
                                                     <input

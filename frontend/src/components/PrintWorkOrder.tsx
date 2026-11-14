@@ -45,6 +45,10 @@ function escapeDeep<T>(value: T): T {
     return value;
 }
 
+/** How long an embedded (iframe) map gets to draw its tiles before the print
+ *  dialog opens. Exported for the test. */
+export const MAP_EMBED_SETTLE_MS = 2000;
+
 /** Only web and inline-image addresses may appear in an <img src>. */
 function safeImageUrl(url: unknown): string | null {
     const u = String(url ?? '').trim();
@@ -916,7 +920,6 @@ export default function PrintWorkOrder({
                                     width="100%"
                                     height="150"
                                     style="border: 1px solid #e5e7eb; border-radius: 6px; margin-top: 10px;"
-                                    loading="lazy"
                                     referrerpolicy="no-referrer-when-downgrade"
                                 ></iframe>
                             `}
@@ -980,11 +983,16 @@ export default function PrintWorkOrder({
         printWindow.document.write(html);
         printWindow.document.close();
 
-        // Wait for images to load, then print
+        // The window's load event waits for the images and for the map frame
+        // (which is why the frame is not lazy: a lazy frame does not hold it
+        // up, and the dialog opened over a blank map). An embedded map then
+        // still has to draw its tiles, which nothing outside the frame can
+        // observe, so it gets a longer pause than a plain image does.
+        const settleMs = snapshot?.kind === 'embed' ? MAP_EMBED_SETTLE_MS : 500;
         printWindow.onload = () => {
             setTimeout(() => {
                 printWindow.print();
-            }, 500);
+            }, settleMs);
         };
     };
 
