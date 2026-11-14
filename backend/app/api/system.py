@@ -5993,12 +5993,17 @@ async def analytics_chat(
     context_used.append("ai_analysis")
     
     # ========== 8. Weather Context ==========
+    # The research pack switches gate GENERATION here too (see section 9):
+    # weather is the Environmental Context pack's data, so with that pack off
+    # no lookup fires and nothing is derived.
+    from app.api.research import enabled_packs as _enabled_packs
+    _packs_now = _enabled_packs(settings)
     weather_summary = ""
     try:
         # Get weather for the township's approximate center (from most common request coords)
         lats = [r.lat for r in all_requests if r.lat]
         lngs = [r.long for r in all_requests if r.long]
-        if lats and lngs:
+        if lats and lngs and _packs_now.get("environmental_context"):
             # Town centroid at ~1km precision — weather is city-scale data and
             # the exact centroid of everyone's reports shouldn't leave either.
             # (get_weather_context also rounds defensively at the boundary.)
@@ -6159,8 +6164,12 @@ async def analytics_chat(
                 is_off_hours_submission, calculate_escalation_occurred
             )
             
-            # Load audit logs for a sample of requests
-            sample_ids = [r.id for r in all_requests[:100]]
+            # Load audit logs for a sample of requests. Pack off = no friction
+            # figures are derived at all, not derived and left out.
+            sample_ids = (
+                [r.id for r in all_requests[:100]]
+                if _research_packs.get("bureaucratic_friction") else []
+            )
             if sample_ids:
                 from app.models import RequestAuditLog
                 audit_result = await db.execute(

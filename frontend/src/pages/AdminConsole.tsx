@@ -2360,12 +2360,18 @@ export default function AdminConsole() {
                                                         what the export actually ships; enforcement is
                                                         server-side at row build, this is just the switch. */}
                                                     {mod.key === 'research_portal' && isOn && researchPacks.length > 0 && (
-                                                        <div className={`${NESTED_PANEL} border-l-violet-400/60`}>
-                                                            <div className="px-4 pt-3.5 pb-2">
-                                                                <p className="text-xs font-medium text-white/80">Research field packs</p>
-                                                                <p className="text-[11px] text-white/50 mt-0.5">The groups of fields researchers receive in each export.</p>
-                                                            </div>
-                                                            <ul className="divide-y divide-white/[0.07]">
+                                                        <details className={`${NESTED_PANEL} border-l-violet-400/60 group/packs`}>
+                                                            <summary className="flex cursor-pointer list-none items-start gap-2 px-4 py-3.5 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 [&::-webkit-details-marker]:hidden">
+                                                                <ChevronRight className="h-4 w-4 mt-px shrink-0 text-white/50 transition-transform group-open/packs:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+                                                                <span className="min-w-0 flex-1">
+                                                                    <span className="block text-xs font-medium text-white/80">Research field packs</span>
+                                                                    <span className="block text-[11px] text-white/50 mt-0.5">The groups of fields researchers receive in each export.</span>
+                                                                </span>
+                                                                <span className="shrink-0 text-[11px] text-white/50 mt-px">
+                                                                    {researchPacks.filter((pk) => packSwitches[pk.id] ?? pk.enabled).length} of {researchPacks.length} on
+                                                                </span>
+                                                            </summary>
+                                                            <ul className="divide-y divide-white/[0.07] border-t border-white/[0.07]">
                                                                 {researchPacks.map((pack) => {
                                                                     const packOn = packSwitches[pack.id] ?? pack.enabled;
                                                                     return (
@@ -2407,7 +2413,7 @@ export default function AdminConsole() {
                                                                     );
                                                                 })}
                                                             </ul>
-                                                        </div>
+                                                        </details>
                                                     )}
                                                 </motion.div>
                                             );
