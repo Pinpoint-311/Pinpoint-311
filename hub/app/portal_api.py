@@ -25,7 +25,7 @@ import logging
 import re
 import time
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -34,7 +34,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationError, field_validator
 
 from .media import MediaError, sniff, validate_photos
-from .pinpoint import UpstreamError, _json
+from .pinpoint import UpstreamError, _json, county_lang
 from .spot import Spot, locate, members_for, merge, plan
 
 log = logging.getLogger("hub.portal")
@@ -46,7 +46,13 @@ PORTAL_SUBMIT = "/api/open311/v2/portal/requests"
 # The portal sends photos as picked (a phone photo can be several MB) when a
 # pick-time handle cannot be used, so the per-photo cap is the town's, not 2.5 MB.
 PORTAL_PHOTO_BYTES = 12 * 1024 * 1024
-PORTAL_SUBMIT_MAX = 3 * (PORTAL_PHOTO_BYTES * 4 // 3 + 64) + 256 * 1024
+# The whole report, photos inline, goes to the town as one body, and a town
+# takes 13 MB at most (its proxy and its backend both cap there).
+PORTAL_SUBMIT_MAX = 13 * 1024 * 1024
+# Reports and photo checks hold their bodies in memory (several copies while
+# photos are decoded): only this many at once; the rest wait, then get a 503.
+HEAVY_SLOTS = 4
+HEAVY_WAIT = 15.0
 _IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp"}
 
 
@@ -122,9 +128,10 @@ class BoundedCache:
         return hit[1]
 
 
-def _lang(request: Request) -> str:
+def _lang(request: Request, cfg) -> str:
+    """The browser's first language when the county offers it, else "en"."""
     raw = (request.headers.get("accept-language") or "en").split(",")[0].split(";")[0].strip()
-    return raw if _LANG.match(raw) else "en"
+    return county_lang(cfg, raw) if _LANG.match(raw) else "en"
 
 
 def _image_file(path: Optional[str]) -> Optional[Tuple[Path, str]]:
@@ -149,6 +156,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     # request id -> member, learnt from the merged public list.
     owners: "OrderedDict[str, str]" = OrderedDict()
     seals = {mid: _image_file(m.seal_path) for mid, m in cfg.members.items()}
+    hub.heavy_slots = asyncio.Semaphore(HEAVY_SLOTS)
     logo = _image_file(cfg.frontdoor.logo_path)
 
     def client_ip(request: Request) -> str:
@@ -160,6 +168,19 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         owners.move_to_end(srid.upper())
         while len(owners) > 20000:
             owners.popitem(last=False)
+
+    async def heavy_slot() -> bool:
+        """A turn for a body-heavy request (report, photo check); False when none came free."""
+        try:
+            await asyncio.wait_for(hub.heavy_slots.acquire(), timeout=HEAVY_WAIT)
+        except asyncio.TimeoutError:
+            log.warning("heavy requests saturated")
+            return False
+        return True
+
+    def busy() -> JSONResponse:
+        return detail(503, "We're handling a lot of reports right now. Try again in a minute.",
+                      headers={"Retry-After": "30"})
 
     def place_public(mid: str) -> Dict[str, Any]:
         m = cfg.members[mid]
@@ -325,7 +346,7 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         sp = locate(cfg, hub.geo, lat, lng)
         if sp.status == "outside":
             return []
-        lists, failed = await spot_lists(sp, _lang(request))
+        lists, failed = await spot_lists(sp, _lang(request, cfg))
         if failed and failed == sp.town:
             return detail(502, f"{cfg.members[failed].display_name}'s system didn't respond. Try again shortly.")
         tiles = merge(cfg, sp, lists)
@@ -417,6 +438,16 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     # ------------------------------------------------------------ submit
     @app.post(PORTAL_SUBMIT)
     async def submit(request: Request):
+        # The slot is taken before the body is read, so waiting reports hold
+        # a connection, not their photos.
+        if not await heavy_slot():
+            return busy()
+        try:
+            return await submit_report(request)
+        finally:
+            hub.heavy_slots.release()
+
+    async def submit_report(request: Request):
         try:
             raw = await request.json()
             body = PortalCreateIn.model_validate(raw)
@@ -555,6 +586,14 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
     async def photo_screen(request: Request):
         if not request.headers.get("content-type", "").startswith("multipart/form-data"):
             return detail(415, "Send the photo as a file upload.")
+        if not await heavy_slot():
+            return busy()
+        try:
+            return await screen_photo(request)
+        finally:
+            hub.heavy_slots.release()
+
+    async def screen_photo(request: Request):
         resp = await pp.relay(portal_mid, "POST", "/api/open311/v2/photos/screen", content=await request.body(),
                               content_type=request.headers.get("content-type"), client_ip=client_ip(request),
                               timeout=30.0)
@@ -568,22 +607,29 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         return out
 
     # ------------------------------------------------------------ tracker
-    def sharing_since() -> str:
-        start = datetime.now(timezone.utc).date() - timedelta(days=cfg.overview_days)
-        return f"{start.isoformat()}T00:00:00Z"
+    def csv(value: Optional[str]) -> set:
+        return {v.strip() for v in (value or "").split(",") if v.strip()}
 
     @app.get("/api/open311/v2/public/requests")
     async def public_requests(status: Optional[str] = Query(None, max_length=100),
                               service_code: Optional[str] = Query(None, max_length=500)):
-        params = {k: v for k, v in (("status", status), ("service_code", service_code)) if v}
+        # Each town's whole list is fetched (one cached entry per town) and
+        # filtered here, as the town would (comma-delimited, any of).
+        statuses, codes = csv(status), csv(service_code)
         mids = list(cfg.members)
-        shares = await asyncio.gather(*(pp.partner_requests(m, sharing_since()) for m in mids))
-        mids = [m for m, s in zip(mids, shares) if s.get("state") != "not_shared"]
-        lists = await asyncio.gather(*(pp.public_requests(m, params) for m in mids))
+        shares = await asyncio.gather(*(pp.shared_requests(m) for m in mids))
+        # Only a town that has said yes is listed: not sharing, a refused or
+        # missing key, or no answer at all leaves it out.
+        mids = [m for m, s in zip(mids, shares) if s.get("state") == "ok"]
+        lists = await asyncio.gather(*(pp.public_requests(m) for m in mids))
         rows: List[Dict[str, Any]] = []
         for m, lst in zip(mids, lists):
             for r in lst or []:
                 remember_owner(str(r["service_request_id"]), m)
+                if statuses and r.get("status") not in statuses:
+                    continue
+                if codes and r.get("service_code") not in codes:
+                    continue
                 # Which town has it, for the tracker's town filter.
                 rows.append({**r, "agency_name": cfg.members[m].display_name})
         rows.sort(key=lambda r: str(r.get("requested_datetime") or ""), reverse=True)
@@ -596,13 +642,10 @@ def install(app: FastAPI, hub) -> None:  # noqa: C901 - one route table
         hit = hub.index.find(srid)
         if hit and hit[0] in cfg.members:
             return hit[0]
-        mids = list(cfg.members)
-        found = await asyncio.gather(*(pp.probe_token(x, srid) for x in mids))
-        hits = [x for x, ok in zip(mids, found) if ok]
-        if len(hits) == 1:
-            remember_owner(srid, hits[0])
-            return hits[0]
-        return None
+        mid = await pp.probe_owner(srid)
+        if mid is not None:
+            remember_owner(srid, mid)
+        return mid
 
     async def relay_public(request: Request, srid: str, suffix: str, method: str = "GET",
                            content: Optional[bytes] = None):

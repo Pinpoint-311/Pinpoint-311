@@ -16,6 +16,7 @@ def _setup(fake):
 
     def alder(request):
         seen["params"] = dict(request.url.params)
+        seen["headers"] = dict(request.headers)
         return httpx.Response(200, json={"sharing": True, "town": "Alder", "requests": [
             _req(1), _req(2, "closed"), _req(3, "in_progress", "Streetlight"), _req(4, days_ago=40)]})
     fake.partner["alder"] = alder
@@ -40,7 +41,9 @@ def test_states_and_counts(client, fake):
     assert b["counts"]["by_status"] == {"open": 2, "in_progress": 1, "closed": 1}
     assert b["counts"]["by_town"] == {"alder": 4}
     assert b["requests"][0]["url"].startswith("https://alder.example.org/#track/REQ-A-")
-    assert seen["params"]["api_key"] == "key-alder" and seen["params"]["limit"] == "1000"
+    # The key travels as a header, never in the URL (which lands in access logs).
+    assert seen["params"]["limit"] == "1000" and "api_key" not in seen["params"]
+    assert seen["headers"]["x-api-key"] == "key-alder"
     assert "key-alder" not in r.text
 
 
@@ -67,3 +70,38 @@ def test_partner_cached(client, fake):
     n = len(fake.calls)
     client.get("/api/overview", params={"towns": "alder", "status": "closed"})
     assert len(fake.calls) == n
+
+
+def test_dates_never_reach_the_towns(client, fake):
+    """Any from/to is answered from the one cached window: no new call per date."""
+    seen = _setup(fake)
+    client.get("/api/overview", params={"towns": "alder"})
+    window = seen["params"]["since"]
+    n = len(fake.calls)
+    for days in range(2, 12):
+        day = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+        assert client.get("/api/overview", params={"towns": "alder", "from": day}).status_code == 200
+        assert client.get("/api/overview", params={"towns": "alder", "to": day}).status_code == 200
+    assert len(fake.calls) == n
+    assert seen["params"]["since"] == window
+    # Earlier than the shared window is clamped to it.
+    b = client.get("/api/overview", params={"towns": "alder", "from": "2000-01-01"}).json()
+    assert b["from"] == window[:10]
+
+
+def test_repeated_towns_count_once(client, fake):
+    _setup(fake)
+    b = client.get("/api/overview", params={"towns": "alder,alder,alder"}).json()
+    assert [m["id"] for m in b["members"]] == ["alder"]
+    assert b["counts"]["total"] == 4 and len(b["requests"]) == 4
+
+
+def test_rows_only_from_towns_that_said_yes(client, fake):
+    """A state other than ok contributes no rows, whatever it carried."""
+    _setup(fake)
+    client.hub.pinpoint.partner_cache.clear()
+    pp = client.hub.pinpoint
+    since = pp.sharing_since()
+    pp.partner_cache.put(("birchfield", since), {"state": "misconfigured", "requests": [_req(9)]})
+    b = client.get("/api/overview", params={"towns": "birchfield"}).json()
+    assert b["counts"]["total"] == 0 and b["members"][0]["state"] == "misconfigured"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -463,6 +464,15 @@ def _f(value: Any) -> Optional[float]:
 _STATUSES = {"open", "in_progress", "closed"}
 
 
+def _local(request: Request) -> bool:
+    host = request.client.host if request.client else ""
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+    return loopback and "x-forwarded-for" not in request.headers
+
+
 # --------------------------------------------------------------------------- app
 def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Optional[str]]] = None,
                db_path: Optional[str] = None, transport: Optional[httpx.AsyncBaseTransport] = None,
@@ -527,13 +537,18 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
     probe = {"task": None, "at": 0.0}
 
     @app.get("/health")
-    async def health():
+    async def health(request: Request):
         # Reachability is what the hub last saw. When that is older than five
         # minutes a background probe refreshes it; the health check itself
         # never waits on a town (Docker calls it every 30 s).
         if (probe["task"] is None or probe["task"].done()) and time.monotonic() - probe["at"] > 300:
             probe["at"] = time.monotonic()
             probe["task"] = asyncio.create_task(hub.pinpoint.probe_all())
+        # Per-town detail only from inside the container (Docker's own check,
+        # an operator's `docker exec`): loopback, and not relayed by the proxy,
+        # which always adds X-Forwarded-For. Everyone else sees the status alone.
+        if not _local(request):
+            return {"status": "ok"}
         members = {}
         for mid in cfg.members:
             when, state = hub.pinpoint.health.get(mid, (None, "unknown"))
@@ -676,10 +691,7 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         if mid is None:
             # Filed some other way (the town's own portal, a phone call): ask
             # each member. The token lookup reveals nothing but existence.
-            mids = list(cfg.members)
-            found = await asyncio.gather(*(hub.pinpoint.probe_token(x, srid) for x in mids))
-            hits = [x for x, ok in zip(mids, found) if ok]
-            mid = hits[0] if len(hits) == 1 else None
+            mid = await hub.pinpoint.probe_owner(srid)
         if mid is None:
             return _err(404, "not_found",
                         "We couldn't find that reference number. Check it, or contact the town directly.")
@@ -695,7 +707,8 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
                        status: Optional[str] = Query(None, max_length=40),
                        from_: Optional[str] = Query(None, alias="from", max_length=10),
                        to: Optional[str] = Query(None, max_length=10)):
-        selected = [t for t in (towns or "").split(",") if t] or list(cfg.members)
+        # Each town once, whatever the query repeats.
+        selected = list(dict.fromkeys(t for t in (towns or "").split(",") if t)) or list(cfg.members)
         unknown = [t for t in selected if t not in cfg.members]
         if unknown:
             return _err(400, "unknown_member", "Unknown town in filter.")
@@ -707,15 +720,16 @@ def create_app(cfg: Optional[HubConfig] = None, *, keys: Optional[Dict[str, Opti
         end = _parse_day(to)
         if (from_ and not _parse_day(from_)) or (to and not end):
             return _err(400, "bad_date", "Dates must be YYYY-MM-DD.")
-        start = max(start, today - timedelta(days=366))
-        since = f"{start.isoformat()}T00:00:00Z"
+        # Every view reads the same cached window (overview_days back) and
+        # narrows it here, so a visitor's dates never become new calls to a town.
+        start = max(start, today - timedelta(days=cfg.overview_days))
 
-        results = await asyncio.gather(*(hub.pinpoint.partner_requests(mid, since) for mid in selected))
+        results = await asyncio.gather(*(hub.pinpoint.shared_requests(mid) for mid in selected))
         members_out, rows, categories = [], [], set()
         for mid, res in zip(selected, results):
-            m = cfg.members[mid]
             count = 0
-            for r in res.get("requests") or []:
+            # Rows only from a town that has said yes to sharing.
+            for r in (res.get("requests") or []) if res.get("state") == "ok" else []:
                 srid = _s(r.get("service_request_id"), 100)
                 if not srid:
                     continue

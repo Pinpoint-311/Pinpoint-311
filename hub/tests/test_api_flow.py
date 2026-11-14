@@ -1,5 +1,6 @@
 """HTTP surface: resolve, services, route, geocode, config, headers."""
 import httpx
+import pytest
 
 from conftest import ALDER_CLEAR, ALDER_COUNTY_ROAD, BIRCH_STATE_ROAD, CEDAR_CLEAR, CEDAR_COUNTY_ROAD
 
@@ -160,18 +161,37 @@ def test_unbuilt_page_says_so(cfg, tmp_path):
         assert c.get("/").status_code == 503
 
 
-def test_health(client):
-    r = client.get("/health")
+@pytest.fixture
+def local(cfg, fake, tmp_path, web_dir):
+    """The hub as Docker's healthcheck sees it: from loopback, no proxy in between."""
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+    app = create_app(cfg, keys={mid: f"key-{mid}" for mid in cfg.members}, db_path=str(tmp_path / "l.sqlite3"),
+                     transport=httpx.MockTransport(fake.handler), web_dir=web_dir)
+    with TestClient(app, client=("127.0.0.1", 40000)) as c:
+        yield c
+
+
+def test_health(local):
+    r = local.get("/health")
     assert r.status_code == 200
     assert r.json()["members"]["alder"]["key_configured"] is True
     assert "key-alder" not in r.text
 
 
-def test_health_probes_members_in_background(client, fake):
-    client.get("/health")
+def test_health_is_minimal_from_outside(client, local):
+    # The test client is a public address; through the proxy a loopback
+    # peer still carries X-Forwarded-For.
+    for c, headers in ((client, {}), (local, {"X-Forwarded-For": "198.51.100.7"})):
+        r = c.get("/health", headers=headers)
+        assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+def test_health_probes_members_in_background(local, fake):
+    local.get("/health")
     import time
     for _ in range(50):
-        body = client.get("/health").json()
+        body = local.get("/health").json()
         if body["members"]["alder"]["state"] != "unknown":
             break
         time.sleep(0.02)

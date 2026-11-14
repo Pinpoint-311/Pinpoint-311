@@ -219,16 +219,18 @@ docker run -d --name hub -p 127.0.0.1:8080:8080 \
 ```
 
 Put it behind the same reverse proxy as the towns (TLS, HSTS, request-body
-limit ~50 MB: the portal may resend up to three photos as picked). On a shared Docker network use the towns' internal service
+limit 13 MB, the towns' own cap on a report with its photos). On a shared Docker network use the towns' internal service
 names as `base_url` so reports never leave the host.
 
 ## Security notes
 
 - **Secrets**: api keys only come from env vars named in the config; they are
   never logged, never returned (`/api/config`, `/health` and every error are
-  key-free) and only sent to the member they belong to. The partner endpoint
-  takes the key as a query parameter by contract, so httpx's URL logging is
-  turned off.
+  key-free) and only sent to the member they belong to: in the filing's JSON
+  body, and as an `X-API-Key` header to the partner endpoint (never in a URL,
+  which would land in the town's access logs). `/health` answers
+  `{"status": "ok"}` to everyone; the per-town detail only to a loopback
+  caller with no `X-Forwarded-For` (Docker's healthcheck, `docker exec`).
 - **No PII at rest**: the SQLite index has three columns
   (`service_request_id, member, created_at`). Logs are one JSON object per
   line with method, path (no query string), status and timings; request
@@ -242,8 +244,9 @@ names as `base_url` so reports never leave the host.
 - **Location rules are server-side**: the browser's route is advisory; the
   hub re-decides the destination at submit time and refuses a member that
   doesn't cover the point.
-- **Rate limits** per client IP, in memory (sliding window): submit 6/min,
-  geocode 30/min, other API 120/min; 429 with `Retry-After`.
+- **Rate limits** per client IP (an IPv6 client by its /64), in memory
+  (sliding window): submit 6/min, geocode 30/min, other API 120/min; 429
+  with `Retry-After`. Past 50,000 clients the least recently seen are dropped.
   `X-Forwarded-For` is believed only when the peer is in
   `proxy_trusted_cidrs`, walking from the right past trusted hops.
   Run a single process (the limiter and caches are per process).

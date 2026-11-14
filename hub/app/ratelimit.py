@@ -5,7 +5,7 @@ import ipaddress
 import math
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from typing import Deque, Dict, Iterable, List, Optional, Tuple
 
 LIMITS: Dict[str, Tuple[int, float]] = {
@@ -50,21 +50,43 @@ class ClientIP:
         return hops[0] if hops else peer
 
 
+def limit_key(ip: str) -> str:
+    """Who a limit counts: an IPv4 address, or an IPv6 client's /64.
+
+    One IPv6 subscriber usually holds a whole /64, so counting single
+    addresses would hand them billions of fresh buckets.
+    """
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
+
+
 class SlidingWindow:
-    def __init__(self, limits: Optional[Dict[str, Tuple[int, float]]] = None, clock=time.monotonic):
+    def __init__(self, limits: Optional[Dict[str, Tuple[int, float]]] = None, clock=time.monotonic,
+                 max_keys: int = _MAX_KEYS):
         self.limits = dict(limits or LIMITS)
         self.clock = clock
-        self.hits: Dict[Tuple[str, str], Deque[float]] = {}
+        self.max_keys = max_keys
+        # Least recently hit first, so a flood evicts the idlest clients.
+        self.hits: "OrderedDict[Tuple[str, str], Deque[float]]" = OrderedDict()
         self.lock = threading.Lock()
 
     def check(self, bucket: str, key: str) -> Optional[int]:
         """Record a hit; None when allowed, else seconds until the next slot."""
         limit, window = self.limits.get(bucket, self.limits["default"])
         now = self.clock()
+        k = (bucket, limit_key(key))
         with self.lock:
-            if len(self.hits) > _MAX_KEYS:
+            if len(self.hits) > self.max_keys:
                 self._prune(now)
-            q = self.hits.setdefault((bucket, key), deque())
+            q = self.hits.setdefault(k, deque())
+            self.hits.move_to_end(k)
             while q and q[0] <= now - window:
                 q.popleft()
             if len(q) >= limit:
@@ -76,8 +98,10 @@ class SlidingWindow:
         longest = max(w for _, w in self.limits.values())
         for k in [k for k, q in self.hits.items() if not q or q[-1] <= now - longest]:
             del self.hits[k]
-        if len(self.hits) > _MAX_KEYS:  # still flooded: start over rather than grow
-            self.hits.clear()
+        # Still flooded: drop the least recently hit (down to 90%, so the scan
+        # above is not repeated on every new client), never everyone's buckets.
+        while len(self.hits) > self.max_keys * 9 // 10:
+            self.hits.popitem(last=False)
 
     def reset(self) -> None:
         with self.lock:

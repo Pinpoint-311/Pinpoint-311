@@ -10,7 +10,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from collections import OrderedDict
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
@@ -23,6 +24,7 @@ log = logging.getLogger("hub.pinpoint")
 TIMEOUT = httpx.Timeout(10.0)
 SERVICES_TTL = 300.0
 PARTNER_TTL = 60.0
+NOT_FOUND_TTL = 60.0
 USER_AGENT = "PinpointHub/1.0"
 
 
@@ -36,13 +38,19 @@ class UpstreamError(Exception):
 
 
 class TTLCache:
-    """Small async cache: one fetch in flight per key; stale value kept for fallback."""
+    """Small async cache: one fetch in flight per key; stale value kept for fallback.
 
-    def __init__(self, ttl: float, clock=time.monotonic):
+    At most `size` keys: the least recently written goes first. A lock exists
+    only while a fetch for its key is in flight.
+    """
+
+    def __init__(self, ttl: float, clock=time.monotonic, size: int = 256):
         self.ttl = ttl
         self.clock = clock
-        self.values: Dict[Any, Tuple[float, Any]] = {}
-        self.locks: Dict[Any, asyncio.Lock] = {}
+        self.size = size
+        self.values: "OrderedDict[Any, Tuple[float, Any]]" = OrderedDict()
+        # key -> [lock, callers using it]
+        self.locks: Dict[Any, list] = {}
 
     def fresh(self, key) -> Optional[Any]:
         hit = self.values.get(key)
@@ -54,21 +62,47 @@ class TTLCache:
         hit = self.values.get(key)
         return hit[1] if hit else None
 
+    def put(self, key, value: Any) -> None:
+        self.values[key] = (self.clock(), value)
+        self.values.move_to_end(key)
+        while len(self.values) > self.size:
+            self.values.popitem(last=False)
+
     async def get(self, key, fetch: Callable[[], Awaitable[Any]]) -> Any:
         value = self.fresh(key)
         if value is not None:
             return value
-        lock = self.locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            value = self.fresh(key)
-            if value is not None:
+        entry = self.locks.setdefault(key, [asyncio.Lock(), 0])
+        entry[1] += 1
+        try:
+            async with entry[0]:
+                value = self.fresh(key)
+                if value is not None:
+                    return value
+                value = await fetch()
+                self.put(key, value)
                 return value
-            value = await fetch()
-            self.values[key] = (self.clock(), value)
-            return value
+        finally:
+            entry[1] -= 1
+            if entry[1] == 0 and self.locks.get(key) is entry:
+                del self.locks[key]
 
     def clear(self) -> None:
         self.values.clear()
+
+
+def county_lang(cfg: HubConfig, raw: Optional[str]) -> str:
+    """One of the county's configured languages (exact, else its primary subtag), else "en".
+
+    Languages are part of cache keys and of what the towns are asked, so only
+    the configured few ever reach either.
+    """
+    allowed = cfg.county.languages
+    raw = (raw or "").strip()
+    if raw in allowed:
+        return raw
+    primary = raw.split("-")[0].lower()
+    return primary if primary in allowed else "en"
 
 
 def _dumps(value: Any) -> bytes:
@@ -161,6 +195,9 @@ class Pinpoint:
         # public request lists), fetched on residents' behalf.
         self.portal_cache = TTLCache(SERVICES_TTL)
         self.public_cache = TTLCache(PARTNER_TTL)
+        # request id -> when every member last said it does not have it, so an
+        # unknown id asked again (or guessed in a loop) is not re-asked of every town.
+        self.not_found: "OrderedDict[str, float]" = OrderedDict()
         # member -> (when, "ok" | "unreachable" | "error <status>")
         self.health: Dict[str, Tuple[str, str]] = {}
 
@@ -173,9 +210,10 @@ class Pinpoint:
     def _mark(self, mid: str, state: str) -> None:
         self.health[mid] = (datetime.now(timezone.utc).isoformat(timespec="seconds"), state)
 
-    async def _get(self, mid: str, path: str, params: Optional[dict] = None) -> httpx.Response:
+    async def _get(self, mid: str, path: str, params: Optional[dict] = None,
+                   headers: Optional[dict] = None) -> httpx.Response:
         try:
-            resp = await self.client.get(self._url(mid, path), params=params)
+            resp = await self.client.get(self._url(mid, path), params=params, headers=headers)
         except httpx.HTTPError as exc:
             self._mark(mid, "unreachable")
             log.warning("member unreachable", extra={"member": mid, "path": path.split("?")[0],
@@ -285,6 +323,18 @@ class Pinpoint:
         return {"outcome": "unavailable"}
 
     # -- county view -------------------------------------------------------
+    def sharing_since(self) -> str:
+        """The one window every county view reads: overview_days back, from midnight UTC.
+
+        Fixed per day, so each town is asked once a minute at most whatever
+        dates a visitor picks; narrower ranges are filtered in the hub.
+        """
+        start = datetime.now(timezone.utc).date() - timedelta(days=self.cfg.overview_days)
+        return f"{start.isoformat()}T00:00:00Z"
+
+    async def shared_requests(self, mid: str) -> Dict[str, Any]:
+        return await self.partner_requests(mid, self.sharing_since())
+
     async def partner_requests(self, mid: str, since: str) -> Dict[str, Any]:
         """{"state": ok|not_shared|unavailable|misconfigured, "requests": [...], "truncated": bool}"""
         async def fetch():
@@ -292,8 +342,9 @@ class Pinpoint:
             if not key:
                 return {"state": "misconfigured", "requests": []}
             try:
+                # The key goes as a header: a query string lands in the town's access logs.
                 resp = await self._get(mid, "/api/open311/v2/partner/requests",
-                                       params={"api_key": key, "since": since, "limit": 1000})
+                                       params={"since": since, "limit": 1000}, headers={"X-API-Key": key})
             except UpstreamError:
                 return {"state": "unavailable", "requests": []}
             data = _json(resp)
@@ -350,6 +401,7 @@ class Pinpoint:
         Public on every Pinpoint. Cached 5 minutes per language; a stale copy
         is served while the town is briefly down.
         """
+        lang = county_lang(self.cfg, lang)
         key = ("services", mid, lang)
 
         async def fetch():
@@ -388,13 +440,17 @@ class Pinpoint:
                 return stale
             raise
 
-    async def public_requests(self, mid: str, params: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
-        """The member's public request list (no personal data), cached 60 s; None when down."""
-        key = ("public", mid, tuple(sorted(params.items())))
+    async def public_requests(self, mid: str) -> Optional[List[Dict[str, Any]]]:
+        """The member's whole public request list (no personal data), cached 60 s; None when down.
+
+        Always unfiltered, one cache entry per member: filters are applied by
+        the caller, so visitors' query strings never multiply calls to a town.
+        """
+        key = ("public", mid)
 
         async def fetch():
             try:
-                resp = await self._get(mid, "/api/open311/v2/public/requests", params=params or None)
+                resp = await self._get(mid, "/api/open311/v2/public/requests")
             except UpstreamError:
                 return None
             body = _json(resp)
@@ -443,6 +499,28 @@ class Pinpoint:
         data = _json(resp)
         return isinstance(data, list) and any(
             isinstance(d, dict) and str(d.get("service_request_id", "")).upper() == srid.upper() for d in data)
+
+    async def probe_owner(self, srid: str) -> Optional[str]:
+        """The one member that has this request id, by asking them all; None otherwise.
+
+        A miss is remembered for a minute (up to 5000 ids), so the same
+        unknown id does not fan out to every town again.
+        """
+        k = srid.upper()
+        at = self.not_found.get(k)
+        if at is not None and time.monotonic() - at < NOT_FOUND_TTL:
+            return None
+        mids = list(self.cfg.members)
+        found = await asyncio.gather(*(self.probe_token(m, srid) for m in mids))
+        hits = [m for m, ok in zip(mids, found) if ok]
+        if len(hits) == 1:
+            self.not_found.pop(k, None)
+            return hits[0]
+        self.not_found[k] = time.monotonic()
+        self.not_found.move_to_end(k)
+        while len(self.not_found) > 5000:
+            self.not_found.popitem(last=False)
+        return None
 
     async def probe_all(self) -> None:
         async def one(mid):
