@@ -143,7 +143,7 @@ export default function NotificationSettings({ isOpen, onClose, userName }: Noti
                                 <ToggleRow
                                     channel="Email"
                                     label="Comments"
-                                    description="Get notified when comments are added"
+                                    description="Internal notes from colleagues and replies from residents"
                                     enabled={prefs.email_comments}
                                     onChange={() => togglePref('email_comments')}
                                 />

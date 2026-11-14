@@ -286,6 +286,7 @@ export default function StaffDashboardMap({
         operationalFilters ? 'staff' : residentOutlines ? 'public' : 'off',
         operationalFilters ? null : outlineCategories,
     );
+    const contextLayerIds = useMemo(() => new Set(contextLayers.map(l => l.id)), [contextLayers]);
     const [showFilters, setShowFilters] = useState(true);
     // Close filters on mobile after mount
     useEffect(() => {
@@ -1114,7 +1115,10 @@ export default function StaffDashboardMap({
                                     {"Hide All"}
                                 </button>
                             </div>
-                            {mapLayers.map(layer => (
+                            {/* A parcel or zone layer is also in mapLayers, with no shapes
+                                (its outlines are fetched per viewport below), so listing it
+                                here gave it a second checkbox that did nothing. */}
+                            {mapLayers.filter(layer => !contextLayerIds.has(layer.id)).map(layer => (
                                 <label key={layer.id} className="flex items-center gap-3 cursor-pointer group">
                                     <Checkbox
                                         checked={layerFilters[layer.id] ?? assetLayersDefault}

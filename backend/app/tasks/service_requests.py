@@ -994,7 +994,7 @@ New request: {request.service_name}
 
 
 @celery_app.task
-def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
+def notify_staff_of_activity(request_id: int, event: str, actor: str = None, audience: str = None):
     """Notify assigned staff / department about activity on an existing request,
     honoring each user's notification preferences.
 
@@ -1003,6 +1003,12 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
     so a staffer isn't emailed about their own action. Recipients are the routed
     department's staff plus the specifically-assigned user; anyone with
     "Assigned Only" set is included only when the request is assigned to them.
+
+    audience="department" is a staff member's internal note: it goes to the
+    people working the request -- the assignee and the routed department's
+    staff -- and nobody else, with no fall-back to the last person who touched
+    it or to the admins. (A public reply notifies no staff at all; the resident
+    is told by email instead. See api/comments.py.)
     """
     import logging
     logger = logging.getLogger(__name__)
@@ -1035,79 +1041,95 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None):
             # comment on it — so the person handling it stays in the loop. Only if
             # there's no prior toucher either do we fall back to the department.
             recipients = {}
-            if request.assigned_to:
-                assignee_result = await db.execute(
-                    select(User)
-                    .where(User.username == request.assigned_to)
-                    .where(User.is_active == True)
-                )
-                assignee = assignee_result.scalar_one_or_none()
-                if assignee:
-                    recipients[assignee.id] = assignee
-            else:
-                from app.models import RequestComment, RequestAuditLog
-                last_username, last_ts = None, None
-
-                # Most recent staff status-change / edit from the audit trail.
-                audit_rows = await db.execute(
-                    select(RequestAuditLog.actor_name, RequestAuditLog.created_at)
-                    .where(RequestAuditLog.service_request_id == request.id)
-                    .where(RequestAuditLog.actor_type.in_(["staff", "admin"]))
-                    .where(RequestAuditLog.actor_name.isnot(None))
-                    .order_by(RequestAuditLog.created_at.desc())
-                )
-                for name, ts in audit_rows.all():
-                    if actor and name == actor:
-                        continue
-                    last_username, last_ts = name, ts
-                    break
-
-                # Most recent comment author (comments are staff-authored).
-                comment_rows = await db.execute(
-                    select(RequestComment.username, RequestComment.created_at)
-                    .where(RequestComment.service_request_id == request.id)
-                    .order_by(RequestComment.created_at.desc())
-                )
-                for name, ts in comment_rows.all():
-                    if actor and name == actor:
-                        continue
-                    if last_ts is None or (ts and ts > last_ts):
-                        last_username, last_ts = name, ts
-                    break
-
-                if last_username:
-                    u_result = await db.execute(
-                        select(User)
-                        .where(User.username == last_username)
-                        .where(User.is_active == True)
-                    )
-                    u = u_result.scalar_one_or_none()
-                    if u:
-                        recipients[u.id] = u
-
-                # No assignee and no prior toucher — fall back to the department.
-                if not recipients and request.assigned_department_id:
-                    staff_result = await db.execute(
+            if audience == "department":
+                if request.assigned_to:
+                    a = (await db.execute(
+                        select(User).where(User.username == request.assigned_to).where(User.is_active == True)
+                    )).scalar_one_or_none()
+                    if a:
+                        recipients[a.id] = a
+                if request.assigned_department_id:
+                    for u in (await db.execute(
                         select(User)
                         .join(user_departments)
                         .where(user_departments.c.department_id == request.assigned_department_id)
                         .where(User.is_active == True)
+                    )).scalars().all():
+                        recipients[u.id] = u
+            else:
+                if request.assigned_to:
+                    assignee_result = await db.execute(
+                        select(User)
+                        .where(User.username == request.assigned_to)
+                        .where(User.is_active == True)
                     )
-                    for s in staff_result.scalars().all():
-                        recipients[s.id] = s
+                    assignee = assignee_result.scalar_one_or_none()
+                    if assignee:
+                        recipients[assignee.id] = assignee
+                else:
+                    from app.models import RequestComment, RequestAuditLog
+                    last_username, last_ts = None, None
 
-            # Last tier: nobody assigned, nobody has touched it, and the routed
-            # department has no members (or the assignee was deactivated) — the
-            # normal shape for a small town with no department memberships.
-            # Route to the active admins so the event is not silently dropped;
-            # should_notify_staff below still skips the actor and applies each
-            # admin's own preference toggles.
-            if not recipients:
-                admin_result = await db.execute(
-                    select(User).where(User.role == "admin").where(User.is_active == True)
-                )
-                for a in admin_result.scalars().all():
-                    recipients[a.id] = a
+                    # Most recent staff status-change / edit from the audit trail.
+                    audit_rows = await db.execute(
+                        select(RequestAuditLog.actor_name, RequestAuditLog.created_at)
+                        .where(RequestAuditLog.service_request_id == request.id)
+                        .where(RequestAuditLog.actor_type.in_(["staff", "admin"]))
+                        .where(RequestAuditLog.actor_name.isnot(None))
+                        .order_by(RequestAuditLog.created_at.desc())
+                    )
+                    for name, ts in audit_rows.all():
+                        if actor and name == actor:
+                            continue
+                        last_username, last_ts = name, ts
+                        break
+
+                    # Most recent comment author (comments are staff-authored).
+                    comment_rows = await db.execute(
+                        select(RequestComment.username, RequestComment.created_at)
+                        .where(RequestComment.service_request_id == request.id)
+                        .order_by(RequestComment.created_at.desc())
+                    )
+                    for name, ts in comment_rows.all():
+                        if actor and name == actor:
+                            continue
+                        if last_ts is None or (ts and ts > last_ts):
+                            last_username, last_ts = name, ts
+                        break
+
+                    if last_username:
+                        u_result = await db.execute(
+                            select(User)
+                            .where(User.username == last_username)
+                            .where(User.is_active == True)
+                        )
+                        u = u_result.scalar_one_or_none()
+                        if u:
+                            recipients[u.id] = u
+
+                    # No assignee and no prior toucher — fall back to the department.
+                    if not recipients and request.assigned_department_id:
+                        staff_result = await db.execute(
+                            select(User)
+                            .join(user_departments)
+                            .where(user_departments.c.department_id == request.assigned_department_id)
+                            .where(User.is_active == True)
+                        )
+                        for s in staff_result.scalars().all():
+                            recipients[s.id] = s
+
+                # Last tier: nobody assigned, nobody has touched it, and the routed
+                # department has no members (or the assignee was deactivated) — the
+                # normal shape for a small town with no department memberships.
+                # Route to the active admins so the event is not silently dropped;
+                # should_notify_staff below still skips the actor and applies each
+                # admin's own preference toggles.
+                if not recipients:
+                    admin_result = await db.execute(
+                        select(User).where(User.role == "admin").where(User.is_active == True)
+                    )
+                    for a in admin_result.scalars().all():
+                        recipients[a.id] = a
 
             staff_link = staff_request_link(portal_url, request)
             from app.services.email_templates import staff_status_label

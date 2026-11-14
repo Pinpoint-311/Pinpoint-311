@@ -102,10 +102,15 @@ async def create_comment(
         from app.tasks.integrations import push_comment_to_integrations
         enqueue(push_comment_to_integrations, comment.id)
 
-    # Notify assigned staff / department of the comment (internal or external),
-    # respecting each user's notification preferences. The commenter is skipped.
-    from app.tasks.service_requests import notify_staff_of_activity
-    enqueue(notify_staff_of_activity, request_id, "comments", actor=current_user.username)
+    # Who hears about a staff comment depends on who it is for. A public reply
+    # is for the resident, who is emailed above; staff are not. An internal
+    # note is for the people working the request: the assignee and the
+    # department, never the commenter, and not the admins or the last person
+    # to touch it. Each person's notification settings still apply.
+    if comment_data.visibility.value == "internal":
+        from app.tasks.service_requests import notify_staff_of_activity
+        enqueue(notify_staff_of_activity, request_id, "comments",
+                actor=current_user.username, audience="department")
 
     return comment
 
