@@ -942,7 +942,7 @@ export default function PrintWorkOrder({
                     <h3>${icons.user} Reporter Contact</h3>
                     <div class="grid">
                         <div><strong>Name:</strong> ${request.first_name || ''} ${request.last_name || ''}</div>
-                        <div><strong>Email:</strong> ${isPlaceholderEmail(request.email) ? 'No email given' : escapeHtml(request.email)}</div>
+                        <div><strong>Email:</strong> ${isPlaceholderEmail(request.email) ? 'No email given' : request.email}</div>
                         ${request.phone ? `<div><strong>Phone:</strong> ${request.phone}</div>` : ''}
                         <div><strong>Preferred Language:</strong> ${escapeHtml(languageLabel((request as any).preferred_language))}</div>
                     </div>
