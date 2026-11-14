@@ -80,6 +80,7 @@ import ActivityFeed from '../components/ActivityFeed';
 import RedirectStatsPanel from '../components/RedirectStatsPanel';
 import { matchesSearch } from '../utils/searchMatch';
 import { isPlaceholderEmail } from '../utils/placeholderEmail';
+import { analyzedByLabel } from '../utils/analyzedBy';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -3799,6 +3800,7 @@ export default function StaffDashboard() {
                                                                         {selectedRequest.ai_analyzed_at && (
                                                                             <p className="text-white/70 text-[11px]">
                                                                                 Analyzed {new Date(selectedRequest.ai_analyzed_at).toLocaleString()}
+                                                                                {analyzedByLabel(ai?.analyzed_by) && <> · {analyzedByLabel(ai?.analyzed_by)}</>}
                                                                             </p>
                                                                         )}
                                                                         {!hasError && (
@@ -4015,6 +4017,11 @@ export default function StaffDashboard() {
                                                                 actionConfig = { color: 'bg-indigo-500', text: entry.new_value ? `Assigned to ${entry.new_value}` : 'Unassigned' };
                                                             } else if (entry.action === 'comment_added') {
                                                                 actionConfig = { color: 'bg-teal-500', text: 'Comment added' };
+                                                            } else if (entry.action === 'ai_analyzed') {
+                                                                actionConfig = {
+                                                                    color: 'bg-violet-500',
+                                                                    text: `Analyzed by ${analyzedByLabel(entry.extra_data) || entry.new_value || 'AI'}`,
+                                                                };
                                                             } else if (entry.action === 'public_archive') {
                                                                 const isArchived = entry.new_value === 'archived';
                                                                 actionConfig = {

@@ -396,6 +396,26 @@ def analyze_request(self, request_id: int):
                                 "ai", ai_result["_error"], provider=ai_provider.provider)
                         else:
                             analysis.update(ai_result)
+                            # Which model wrote this, so staff can weigh it
+                            # (and tell old analyses from new after a switch).
+                            # Set after the update: the model's own JSON must
+                            # not be able to claim a different author.
+                            analysis["analyzed_by"] = {
+                                "provider": ai_provider.provider,
+                                "model": ai_provider.model,
+                            }
+                            # And in the request's history, which a later
+                            # re-analysis cannot overwrite: a record of which
+                            # vendor's model judged this report, and when.
+                            from app.models import RequestAuditLog
+                            db.add(RequestAuditLog(
+                                service_request_id=request.id,
+                                action="ai_analyzed",
+                                new_value=f"{ai_provider.model or ''} ({ai_provider.provider})".strip()[:255],
+                                actor_type="system",
+                                actor_name="AI analysis",
+                                extra_data={"provider": ai_provider.provider, "model": ai_provider.model},
+                            ))
                             ai_ran = True
                             request.ai_summary = ai_result.get("qualitative_analysis", "")
                             request.ai_analyzed_at = datetime.now(timezone.utc)
