@@ -176,11 +176,14 @@ Residents may:
 
 ## 9. Compliance
 
-This system complies with:
-- [x] State public records laws
-- [x] Municipal data governance policies
-- [x] WCAG 2.1 AA accessibility standards
-- [x] NIST 800-53 security controls
+The software is designed to support the following. None of these has been
+independently audited or certified; the jurisdiction confirms each for its own
+deployment before relying on it.
+- [ ] State public records laws (the jurisdiction's records officer confirms)
+- [ ] Municipal data governance policies
+- [ ] WCAG 2.1 AA accessibility (built and tested against it; no third-party audit)
+- [ ] NIST 800-53 security controls (the audit log implements features that map
+      to AU-2, AU-3, AU-9; no control assessment has been performed)
 
 ---
 

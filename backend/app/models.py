@@ -1147,7 +1147,7 @@ class ResearchAccessLog(Base):
 
 
 class AuditLog(Base):
-    """Government-compliant audit logging for all authentication events (NIST 800-53)"""
+    """Audit log of authentication events (features map to NIST 800-53 AU controls; not an assessment)"""
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True, index=True)

@@ -1,5 +1,5 @@
 """
-Audit logging service for government-compliant authentication event tracking.
+Audit logging service for authentication event tracking.
 Implements NIST 800-53 AU-2, AU-3, AU-6, AU-9, AU-12 controls.
 """
 

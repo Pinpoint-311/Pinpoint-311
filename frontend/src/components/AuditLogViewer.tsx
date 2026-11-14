@@ -437,7 +437,7 @@ export default function AuditLogViewer() {
     return (
         <AccordionSection
             title="Audit Logs"
-            subtitle="Authentication event logging (NIST 800-53 compliant)"
+            subtitle="Sign-in, sign-out and access events"
             icon={Shield}
             iconClassName="text-indigo-400"
             badge={
@@ -864,7 +864,7 @@ export default function AuditLogViewer() {
                 {/* Compliance Footer */}
                 <p className="text-xs text-white/40 flex items-center gap-2">
                     <Shield className="w-4 h-4" />
-                    NIST 800-53 compliant · Tamper-detection hash chaining (AU-9) · Immutable retention
+                    Tamper-evident hash chain
                 </p>
             </div>
         </AccordionSection>
