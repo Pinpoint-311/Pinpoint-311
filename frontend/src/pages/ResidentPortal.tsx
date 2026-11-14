@@ -1154,7 +1154,7 @@ export default function ResidentPortal() {
                                     onChange={(e) => setDisclaimerChecked(e.target.checked)}
                                 />
                                 <span className="text-white/80 text-sm leading-relaxed group-hover:text-white transition-colors">
-                                    I'll use this for non-emergencies and call 911 for emergencies.
+                                    I'll use this portal for non-emergency requests and call 911 for emergencies.
                                 </span>
                             </label>
 
@@ -1233,8 +1233,8 @@ export default function ResidentPortal() {
                                         className="text-lg text-white/60 max-w-xl mx-auto"
                                     >
                                         {locationFirst
-                                            ? "Report a problem or request a service. Start with where it is."
-                                            : "Report a problem or request a service. Choose a category below."}
+                                            ? "Report issues, request services, and help make our community better. Start with where the problem is."
+                                            : "Report issues, request services, and help make our community better. Select a category below to get started."}
                                     </motion.p>
 
                                     {/* Search. Location first, there is nothing to search until a

@@ -289,7 +289,7 @@ describe('a town portal (mode off)', () => {
         await waitFor(() => expect(api.getServices).toHaveBeenCalledWith());
         expect(screen.getByRole('link', { name: 'Staff Login' })).toBeTruthy();
         expect(screen.queryByRole('heading', { name: 'Where is the problem?' })).toBeNull();
-        expect(screen.getByText(/Choose a category below/)).toBeTruthy();
+        expect(screen.getByText(/Select a category below to get started/)).toBeTruthy();
         expect(api.resolveLocation).not.toHaveBeenCalled();
     });
 });

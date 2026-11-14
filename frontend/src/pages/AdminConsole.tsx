@@ -1354,7 +1354,7 @@ export default function AdminConsole() {
     const handleDeleteUser = async (userId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete User',
-            message: 'This can\'t be undone.',
+            message: 'Are you sure you want to delete this user?\n\nThis action cannot be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
@@ -1386,7 +1386,7 @@ export default function AdminConsole() {
     const handleDeleteService = async (serviceId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete Service',
-            message: 'This can\'t be undone.',
+            message: 'Are you sure you want to delete this service?\n\nThis action cannot be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
@@ -1566,7 +1566,7 @@ export default function AdminConsole() {
     const handleDeleteDepartment = async (deptId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete Department',
-            message: 'This can\'t be undone.',
+            message: 'Are you sure you want to delete this department?\n\nThis action cannot be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
