@@ -4175,8 +4175,8 @@ export default function StaffDashboard() {
                                                     </div>
                                                     <p className={`flex items-center gap-1.5 text-[11px] ${commentVisibility === 'internal' ? 'text-amber-200/90' : 'text-emerald-200/90'}`}>
                                                         {commentVisibility === 'internal'
-                                                            ? <><Lock className="w-3 h-3" aria-hidden="true" />Only staff can see this</>
-                                                            : <><Globe className="w-3 h-3" aria-hidden="true" />Shown on the public tracker and emailed to the reporter</>}
+                                                            ? <><Lock className="w-3 h-3" aria-hidden="true" />Staff only</>
+                                                            : <><Globe className="w-3 h-3" aria-hidden="true" />Public · emailed to the reporter</>}
                                                     </p>
                                                 </div>
                                                 <div className="p-3.5 flex gap-2">
