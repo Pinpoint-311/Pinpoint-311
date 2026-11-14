@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Form
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from typing import Optional
 import secrets
@@ -669,7 +669,9 @@ async def auth0_callback(
             )
 
         # Find or create user
-        result = await db.execute(select(User).where(User.email == email))
+        # Case-insensitive: an address stored with capitals before addresses
+        # were lowercased on save must still match the provider's lowercase one.
+        result = await db.execute(select(User).where(func.lower(User.email) == email))
         user = result.scalar_one_or_none()
         
         binding = user_info.get("subject_binding")

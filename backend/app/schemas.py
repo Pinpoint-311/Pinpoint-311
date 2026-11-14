@@ -61,11 +61,21 @@ class LoginRequest(BaseModel):
 
 
 # ============ User ============
+def _lower_email(v):
+    # Sign-in matches the address the identity provider sends, which arrives
+    # lowercased. Stored as typed ("Sfarrell@town.gov"), an account could
+    # never be signed in to: Stafford's first 18 staff accounts were locked
+    # out this way.
+    return v.strip().lower() if isinstance(v, str) else v
+
+
 class UserBase(BaseModel):
     username: str = Field(..., min_length=3, max_length=100)
     email: EmailStr
     full_name: Optional[str] = None
     role: UserRole = UserRole.staff
+
+    _email_lower = field_validator("email", mode="before")(_lower_email)
 
 
 class UserCreate(UserBase):
@@ -77,6 +87,7 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
+    _email_lower = field_validator("email", mode="before")(_lower_email)
     full_name: Optional[str] = None
     role: Optional[UserRole] = None
     is_active: Optional[bool] = None

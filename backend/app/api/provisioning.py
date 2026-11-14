@@ -16,7 +16,7 @@ from typing import Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import create_access_token, create_session_token, get_password_hash
@@ -76,7 +76,7 @@ async def bootstrap_township(
     admin_user = None
     if body.admin_email:
         email = body.admin_email.strip().lower()
-        result = await db.execute(select(User).where(User.email == email))
+        result = await db.execute(select(User).where(func.lower(User.email) == email))
         admin_user = result.scalar_one_or_none()
         if admin_user:
             admin_user.role = "admin"

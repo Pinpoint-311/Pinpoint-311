@@ -128,7 +128,7 @@ async def create_user(
         )
     
     # Check for existing email
-    result = await db.execute(select(User).where(User.email == user_data.email))
+    result = await db.execute(select(User).where(func.lower(User.email) == user_data.email.lower()))
     if result.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
