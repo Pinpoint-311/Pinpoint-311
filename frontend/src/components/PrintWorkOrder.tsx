@@ -739,6 +739,7 @@ export default function PrintWorkOrder({
                     .history-section h3 { display: flex; align-items: center; gap: 8px; }
                     .history-count { margin-left: auto; font-size: 10px; font-weight: 600; color: #374151; border: 1px solid #d1d5db; border-radius: 999px; padding: 1px 8px; }
                     .history-row { display: grid; grid-template-columns: 84px 1fr auto; column-gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid #e5e7eb; }
+                    .history-section h3 + .history-row { border-top: none; }
                     .history-date { font-size: 11px; font-weight: 600; color: #111827; white-space: nowrap; }
                     .history-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
                     .history-desc { font-size: 12px; color: #111827; }
