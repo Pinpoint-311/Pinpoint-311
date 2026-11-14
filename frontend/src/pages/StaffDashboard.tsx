@@ -4096,8 +4096,14 @@ export default function StaffDashboard() {
                                                                                 {actionConfig.icon && <actionConfig.icon className="w-3.5 h-3.5 text-white/60 shrink-0" aria-hidden="true" />}
                                                                                 {actionConfig.text}
                                                                             </span>
-                                                                            <Chip tone={entry.actor_type === 'staff' || entry.actor_type === 'admin' ? 'accent' : 'info'}>
-                                                                                {entry.actor_type === 'staff' || entry.actor_type === 'admin' ? entry.actor_name || 'Staff' : 'Resident'}
+                                                                            {/* Who did it. Anything not staff used to read
+                                                                                "Resident" -- so an automatic AI analysis or a
+                                                                                connector import was credited to the resident. */}
+                                                                            <Chip tone={entry.actor_type === 'staff' || entry.actor_type === 'admin' ? 'accent' : entry.actor_type === 'resident' ? 'info' : 'neutral'}>
+                                                                                {entry.actor_type === 'staff' || entry.actor_type === 'admin' ? entry.actor_name || 'Staff'
+                                                                                    : entry.actor_type === 'resident' ? 'Resident'
+                                                                                    : entry.actor_type === 'integration' ? entry.actor_name || 'Connected system'
+                                                                                    : 'Automatic'}
                                                                             </Chip>
                                                                         </div>
                                                                         <div className="text-white/40 text-xs mt-0.5">

@@ -7,6 +7,7 @@ import { Printer } from 'lucide-react';
 import { MapProviderConfig, mapSnapshot } from '../maps';
 import { qrSvg } from '../utils/qr';
 import { isPlaceholderEmail } from '../utils/placeholderEmail';
+import { analyzedByLabel } from '../utils/analyzedBy';
 import { useAnnounce } from '../context/AccessibilityContext';
 
 interface PrintWorkOrderProps {
@@ -157,6 +158,7 @@ export default function PrintWorkOrder({
 
         // SVG Icons for formal look
         const icons = {
+            history: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>`,
             location: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
             document: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
             camera: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
@@ -207,10 +209,45 @@ export default function PrintWorkOrder({
             </div>
         ` : '';
 
+        // Earlier reports at or near this spot: the list the system matched
+        // (the dashboard's similar reports). Facts only -- date, what was
+        // reported, how far away. The AI's "Historical Trend" sentence is an
+        // interpretation and stays on screen, off the crew's sheet. Location,
+        // never the person: nothing here says who filed what.
+        const analyzedBy = analyzedByLabel(ai?.analyzed_by);
+        // "Sep 3, 2026" from the date a request ID carries (REQ-YYYYMMDD-...),
+        // and "40 m away" from the match reason ("Within 40m • ...").
+        const idDate = (id: string) => {
+            const m = /^REQ-(\d{4})(\d{2})(\d{2})-/.exec(id || '');
+            return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
+        };
+        const distance = (why: string) => {
+            const m = /Within\s+(\d+)\s*m\b/i.exec(why || '');
+            return m ? `${m[1]} m away` : '';
+        };
+        const earlier: { id?: string; description?: string; justification?: string }[] = ai?.similar_reports || [];
+        const historyHtml = earlier.length ? `
+            <div class="section history-section">
+                <h3>${icons.history} History at this location
+                    <span class="history-count">${earlier.length} earlier ${earlier.length === 1 ? 'report' : 'reports'}</span>
+                </h3>
+                ${earlier.map(r => `
+                    <div class="history-row">
+                        <span class="history-date">${idDate(r.id || '') || '—'}</span>
+                        <span class="history-what">
+                            <span class="history-desc">${r.description || ''}</span>
+                            <span class="history-id">${r.id || ''}</span>
+                        </span>
+                        <span class="history-dist">${distance(r.justification || '')}</span>
+                    </div>
+                `).join('')}
+            </div>
+        ` : '';
         const aiHtml = (ai || qualitativeText) && !ai?.error && !ai?._error ? `
             <div class="section ai-analysis">
                 <h3>${icons.brain} AI Analysis</h3>
                 ${qualitativeText ? `<p><strong>Summary:</strong> ${qualitativeText}</p>` : ''}
+                ${analyzedBy ? `<p class="analyzed-by">Analyzed by ${analyzedBy}${request.ai_analyzed_at ? ` · ${formatDate(request.ai_analyzed_at)}` : ''}</p>` : ''}
                 ${ai?.classification || request.ai_classification ? `
                     <div class="ai-tags">
                         <strong>Classification:</strong>
@@ -219,12 +256,6 @@ export default function PrintWorkOrder({
                 ` : ''}
                 ${ai?.root_cause ? `<p><strong>Root Cause:</strong> ${ai.root_cause}</p>` : ''}
                 ${ai?.recommended_action ? `<p><strong>Recommended Action:</strong> ${ai.recommended_action}</p>` : ''}
-                ${ai?.similar_reports?.length ? `
-                    <div class="ai-tags">
-                        <strong>Similar Reports:</strong>
-                        <span class="tag tag-gray">${ai.similar_reports.length} similar ${ai.similar_reports.length === 1 ? 'report' : 'reports'} found</span>
-                    </div>
-                ` : ''}
                 ${safetyFlagsHtml}
             </div>
         ` : '';
@@ -703,6 +734,16 @@ export default function PrintWorkOrder({
                         border-radius: 6px;
                         border-left: 4px solid #0284c7;
                     }
+                    .analyzed-by { font-size: 10px; color: #6b7280; margin-top: 2px; }
+                    .history-section { background: #f9fafb; padding: 12px; border-radius: 6px; border-left: 4px solid #64748b; }
+                    .history-section h3 { display: flex; align-items: center; gap: 8px; }
+                    .history-count { margin-left: auto; font-size: 10px; font-weight: 600; color: #374151; border: 1px solid #d1d5db; border-radius: 999px; padding: 1px 8px; }
+                    .history-row { display: grid; grid-template-columns: 84px 1fr auto; column-gap: 12px; align-items: baseline; padding: 7px 0; border-top: 1px solid #e5e7eb; }
+                    .history-date { font-size: 11px; font-weight: 600; color: #111827; white-space: nowrap; }
+                    .history-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+                    .history-desc { font-size: 12px; color: #111827; }
+                    .history-id { font-family: ui-monospace, monospace; font-size: 9.5px; color: #6b7280; }
+                    .history-dist { font-size: 11px; color: #374151; white-space: nowrap; }
                     .comment-who {
                         display: inline-flex;
                         align-items: center;
@@ -937,6 +978,7 @@ export default function PrintWorkOrder({
                 ${contextHtml}
                 ${photosHtml}
                 ${aiHtml}
+                ${historyHtml}
                                 ${commentsHtml}
                 ${completionHtml}
 

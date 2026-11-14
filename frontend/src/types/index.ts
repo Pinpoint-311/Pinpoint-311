@@ -322,7 +322,7 @@ export interface AuditLogEntry {
     action: 'submitted' | 'status_change' | 'department_assigned' | 'staff_assigned' | 'comment_added' | 'legal_hold' | 'public_archive' | 'deleted' | 'restored' | 'priority_accepted' | 'priority_changed' | 'ai_analyzed';
     old_value: string | null;
     new_value: string | null;
-    actor_type: 'resident' | 'staff' | 'admin';
+    actor_type: 'resident' | 'staff' | 'admin' | 'integration' | 'system';
     actor_name: string | null;
     created_at: string | null;
     extra_data: {
