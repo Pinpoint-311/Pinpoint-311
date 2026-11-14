@@ -7,6 +7,7 @@
 #   scripts/vuln-scan.sh IMAGE [IMAGE ...]    these images
 #
 # Options:  --out DIR   where the report goes (default ./vuln-scan-report)
+#           VULN_SCAN_CACHE=DIR  shared database cache (default ~/.cache/pinpoint-vuln-scan)
 #
 # Why this exists: the CI scans cover our own code and the images we build.
 # Nothing looked at the images a town actually runs -- including the ones we do
@@ -58,7 +59,11 @@ done
 [ ${#images[@]} -gt 0 ] || { echo "No images to scan. See --help." >&2; exit 1; }
 
 mkdir -p "$OUT"
-cache="$(cd "$OUT" && pwd)/.trivy-cache"; mkdir -p "$cache"
+# One database for every run (about 1.6 GB). Kept inside each report folder,
+# it was copied anew per scan and filled the disk of a host scanned daily.
+# Set VULN_SCAN_CACHE to put it elsewhere.
+cache="${VULN_SCAN_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/pinpoint-vuln-scan}"; mkdir -p "$cache"
+cache="$(cd "$cache" && pwd)"
 work="$(mktemp -d)"; chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
 # The same restrictions on every Trivy run.
