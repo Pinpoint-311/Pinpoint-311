@@ -79,6 +79,7 @@ import ManualIntake from '../components/ManualIntake';
 import ActivityFeed from '../components/ActivityFeed';
 import RedirectStatsPanel from '../components/RedirectStatsPanel';
 import { matchesSearch } from '../utils/searchMatch';
+import { isPlaceholderEmail } from '../utils/placeholderEmail';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -3857,7 +3858,11 @@ export default function StaffDashboard() {
                                                         <Globe className="w-3.5 h-3.5" aria-hidden="true" /> Prefers {languageLabel(selectedRequest.preferred_language)}
                                                     </span>
                                                 )}
-                                                <a href={`mailto:${selectedRequest.email}`} className="flex items-center gap-1 hover:text-primary-400"><Mail className="w-3.5 h-3.5" aria-hidden="true" /> {selectedRequest.email}</a>
+                                                {isPlaceholderEmail(selectedRequest.email) ? (
+                                                    <span className="flex items-center gap-1 text-white/40"><Mail className="w-3.5 h-3.5" aria-hidden="true" /> No email given</span>
+                                                ) : (
+                                                    <a href={`mailto:${selectedRequest.email}`} className="flex items-center gap-1 hover:text-primary-400"><Mail className="w-3.5 h-3.5" aria-hidden="true" /> {selectedRequest.email}</a>
+                                                )}
                                                 {selectedRequest.phone && (
                                                     <a href={`tel:${selectedRequest.phone}`} className="flex items-center gap-1 hover:text-primary-400"><Phone className="w-3.5 h-3.5" aria-hidden="true" /> {selectedRequest.phone}</a>
                                                 )}

@@ -142,6 +142,28 @@ def _secrets(mapping):
     return fake_get_secret
 
 
+class TestEntraAccountPicker:
+    @pytest.mark.asyncio
+    async def test_entra_sign_in_offers_the_account_picker(self, monkeypatch):
+        """Staff signed in to one Microsoft account must be able to choose
+        another, so the Entra authorize URL asks Microsoft for its picker."""
+        Auth0Service = _needs_app()
+        import app.services.secret_manager as sm
+        import app.services.identity as identity
+
+        monkeypatch.setattr(sm, "get_secret", _secrets({
+            "IDENTITY_PROVIDER": "entra",
+            "ENTRA_TENANT_ID": "42affcd0-98cd-4c54-8e94-5ae059ac29c7",
+            "ENTRA_CLIENT_ID": "b1c2d3e4-0000-1111-2222-333344445555",
+            "ENTRA_CLIENT_SECRET": "shh",
+        }))
+        monkeypatch.setattr(identity, "get_oidc_metadata", _meta_ok)
+
+        url = await Auth0Service.get_authorization_url(db=None, redirect_uri="https://town.example/cb", state="s")
+
+        assert "prompt=select_account" in url
+
+
 class TestStatusFollowsTheSelectedProvider:
     @pytest.mark.asyncio
     async def test_entra_only_install_is_configured(self, monkeypatch):

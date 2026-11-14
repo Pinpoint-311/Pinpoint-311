@@ -6,6 +6,7 @@ import { ServiceRequestDetail, AuditLogEntry, RequestComment } from '../types';
 import { Printer } from 'lucide-react';
 import { MapProviderConfig, mapSnapshot } from '../maps';
 import { qrSvg } from '../utils/qr';
+import { isPlaceholderEmail } from '../utils/placeholderEmail';
 import { useAnnounce } from '../context/AccessibilityContext';
 
 interface PrintWorkOrderProps {
@@ -941,7 +942,7 @@ export default function PrintWorkOrder({
                     <h3>${icons.user} Reporter Contact</h3>
                     <div class="grid">
                         <div><strong>Name:</strong> ${request.first_name || ''} ${request.last_name || ''}</div>
-                        <div><strong>Email:</strong> ${request.email}</div>
+                        <div><strong>Email:</strong> ${isPlaceholderEmail(request.email) ? 'No email given' : escapeHtml(request.email)}</div>
                         ${request.phone ? `<div><strong>Phone:</strong> ${request.phone}</div>` : ''}
                         <div><strong>Preferred Language:</strong> ${escapeHtml(languageLabel((request as any).preferred_language))}</div>
                     </div>

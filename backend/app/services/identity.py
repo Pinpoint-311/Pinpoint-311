@@ -124,7 +124,11 @@ async def resolve_identity_config(db=None) -> Optional[Dict[str, Any]]:
         return {
             "provider": "entra", "client_id": cid, "client_secret": secret,
             "issuer_base": f"https://{authority}/{tenant}/v2.0",
-            "extra_authorize_params": {},
+            # Without it Microsoft signs in whichever account the browser is
+            # already signed in to, and staff on a shared or personal machine
+            # cannot switch to another. The picker lists that account first,
+            # so the usual sign-in is still one click.
+            "extra_authorize_params": {"prompt": "select_account"},
             # "organizations" (or "common") lets people from other Microsoft
             # 365 organizations sign in -- a pilot's partners, a school. See
             # verify_oidc_token for what that changes about trusting a token.
