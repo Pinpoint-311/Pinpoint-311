@@ -246,8 +246,10 @@ def test_sso_callback_refuses_an_explicitly_unverified_email():
     auth = pytest.importorskip("app.api.auth")
     source = inspect.getsource(auth.auth0_callback)
     guard = source.find('user_info.get("email_verified") is False')
-    lookup = source.find("select(User).where(User.email == email)")
+    # Case-insensitive since stored addresses may carry capitals.
+    lookup = source.find("select(User).where(func.lower(User.email) == email)")
     assert guard != -1, "the email_verified check is gone"
+    assert lookup != -1, "the account lookup moved; update this test to find it"
     assert guard < lookup, "the check must run before the account is matched by email"
 
 

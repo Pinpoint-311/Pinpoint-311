@@ -37,7 +37,8 @@ def test_the_resident_is_not_filtered_out(source):
     assert "comments?.filter(c => c.visibility === 'internal')" not in source, (
         "the printout is back to internal comments only"
     )
-    assert "const conversation = [...(comments || [])]" in source
+    # Every comment, plus a pre-comments intake note as the first entry.
+    assert "const conversation = [...intakeNote, ...(comments || [])]" in source
 
 
 def test_it_prints_as_one_thread_in_order(source):
@@ -53,7 +54,7 @@ def test_internal_notes_stay_marked(source):
     """Interleaving them is only safe if the difference is visible. This sheet
     gets read aloud to a resident at the door."""
     assert "comment-internal" in source
-    assert "Internal — not shown to the resident" in source
+    assert "internal: 'Internal note'" in source
 
 
 def test_a_missing_timestamp_does_not_reorder_the_thread(source):
