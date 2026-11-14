@@ -30,6 +30,13 @@ LABEL org.opencontainers.image.title="Pinpoint 311 Frontend" \
 ARG SECURITY_REFRESH=unset
 RUN echo "security refresh: ${SECURITY_REFRESH}" && apk upgrade --no-cache
 
+# nginx:alpine ships five dynamic modules this config never loads (no
+# load_module anywhere). Their libraries still count: libxslt, pulled in only
+# by the XSLT module, was on CISA's exploited list in rc19 and rc21. Code that
+# never runs needs no patching once it is gone.
+RUN apk del --no-cache nginx-module-xslt nginx-module-image-filter \
+        nginx-module-geoip nginx-module-njs nginx-module-acme
+
 # Copy built assets from builder (includes third-party-licenses.txt, which
 # nginx then serves at /third-party-licenses.txt)
 COPY --from=builder /app/dist /usr/share/nginx/html
