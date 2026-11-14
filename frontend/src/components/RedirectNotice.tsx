@@ -171,7 +171,7 @@ export default function RedirectNotice({
                         <MapPin className="w-4 h-4 text-white/40 mt-0.5 shrink-0" aria-hidden="true" />
                         <p className="text-sm text-white/70 leading-relaxed">
                             Your pin is on <span className="text-white/90 font-medium">{roadName}</span>.
-                            If that is not the road you meant, move the pin and this will update.
+                            Wrong road? Move the pin.
                         </p>
                     </div>
                 )}

@@ -177,8 +177,8 @@ export default function Open311ApiKeys() {
             <div className="space-y-6">
                 <p className="text-sm text-white/60">
                     Outside apps need a key to file reports through <code className="text-white/80">POST /api/open311/v2/requests.json</code>.
-                    Reading public reports needs no key; a partner reading your shared list needs a key that can read it, and sharing turned on.
-                    Your own report form never uses one.
+                    Reading public reports needs no key; partners need a read key and sharing on.
+                    Your own form never uses one.
                 </p>
 
                 {error && (
@@ -203,7 +203,7 @@ export default function Open311ApiKeys() {
                             </button>
                         </div>
                         <p className="text-xs text-white/50">
-                            Only a fingerprint is stored. If the key is lost, revoke it and create a new one.
+                            Only a fingerprint is stored. Lost it? Revoke and create a new one.
                         </p>
                         <button type="button" className="btn-outline" onClick={() => setCreated(null)}>Done</button>
                     </div>
@@ -318,7 +318,7 @@ export default function Open311ApiKeys() {
                             <div className="text-sm font-medium text-white">Allow anonymous Open311 submissions</div>
                             <p id={anonDescId} className="text-xs text-white/50 mt-1">
                                 Off: every outside app needs a key. On: apps can file without one, limited
-                                to {settings.anonymous_rate_limit.replace('/', ' per ')} per address. Changes are recorded in the audit log.
+                                to {settings.anonymous_rate_limit.replace('/', ' per ')} per address. Changes are audit-logged.
                             </p>
                         </div>
                         <button
@@ -350,9 +350,9 @@ export default function Open311ApiKeys() {
                             <div className="text-sm font-medium text-white">Share reports with partners</div>
                             <p id={shareDescId} className="text-xs text-white/50 mt-1">
                                 {settings.share_with_partners
-                                    ? 'On: partners with a read key (for example a county front door) can list your public reports. '
+                                    ? 'On: partners with a read key (e.g. a county front door) can list your public reports. '
                                     : 'Off: no partner can list your reports, whatever key they hold. '}
-                                Never names, emails, phone numbers, staff notes or photos. Changes are recorded in the audit log.
+                                Never names, emails, phone numbers, staff notes or photos. Changes are audit-logged.
                             </p>
                         </div>
                         <button

@@ -188,8 +188,8 @@ export default function RetentionPolicyEditor({
                     </p>
                     <p>
                         {purging
-                            ? 'Every field is permanently cleared, including names, contact details, descriptions, photos, comments and the map pin. The rows stay so your totals don’t change. This can’t be undone.'
-                            : 'The fields you checked are permanently cleared on these records. The rows and all other fields stay. This can’t be undone.'}
+                            ? 'Every field is permanently cleared: names, contact details, descriptions, photos, comments and the map pin. Rows stay, so totals don’t change. This can’t be undone.'
+                            : 'The checked fields are permanently cleared. Rows and other fields stay. This can’t be undone.'}
                     </p>
                     {/* Named, from the server's own list: a clerk approving
                         this should not have to remember which boxes are ticked
@@ -302,7 +302,7 @@ export default function RetentionPolicyEditor({
                 <p id={`${uid}-period-hint`} className="mt-2 text-xs text-white/65" aria-live="polite">
                     {dayCount > 0
                         ? <><span className="font-semibold text-white">{formatRetention(dayCount)}</span> ({dayCount.toLocaleString()} days), then the policy below applies.</>
-                        : 'Not set, so nothing is cleared. Pick a period, or enter days under Custom.'}
+                        : 'Not set, so nothing is cleared. Pick a period or enter custom days.'}
                 </p>
             </fieldset>
 
@@ -349,8 +349,7 @@ export default function RetentionPolicyEditor({
                     <div>
                         <h4 id={`${uid}-fields`} className="text-sm font-semibold text-white">What gets cleared</h4>
                         <p className="mt-1 text-xs text-white/60">
-                            The record stays and still counts in your statistics. Only the fields you check are
-                            permanently cleared.
+                            Only checked fields are permanently cleared. The record stays in your statistics.
                         </p>
                     </div>
                     {groupScrubFields(fields).map(group => {
@@ -402,7 +401,7 @@ export default function RetentionPolicyEditor({
                     {chosen.length === 0 && (
                         <p className="flex items-center gap-2 text-xs text-amber-300">
                             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            Check at least one field. Retention does not run until you do.
+                            Check at least one field. Retention won&apos;t run until you do.
                         </p>
                     )}
                 </section>
@@ -431,14 +430,14 @@ export default function RetentionPolicyEditor({
                                     </ul>
                                 )}
                                 <p className="mt-2 text-xs text-white/60">
-                                    This applies to every request. To keep one longer, place a legal hold on it.
+                                    Applies to every request. To keep one longer, place a legal hold on it.
                                 </p>
                             </>
                         ) : (
                             <p className="text-sm text-white/75">
                                 {dayCount > 0
-                                    ? 'A period is set but no fields are checked, so retention will not run.'
-                                    : 'No period is set, so retention will not run and closed requests are kept indefinitely.'}
+                                    ? 'No fields are checked, so retention won’t run.'
+                                    : 'No period set: retention won’t run and closed requests are kept indefinitely.'}
                             </p>
                         )}
                     </div>
@@ -475,8 +474,7 @@ export default function RetentionPolicyEditor({
                 <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-red-100">Run retention now</p>
                     <p className="mt-0.5 text-xs text-white/65">
-                        Permanently clears fields on every record that is due, instead of waiting for the next
-                        scheduled run. You see the count and confirm first.
+                        Permanently clears due records now, without waiting for the scheduled run. You confirm the count first.
                     </p>
                 </div>
                 <Button

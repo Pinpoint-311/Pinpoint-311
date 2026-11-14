@@ -183,7 +183,7 @@ describe('MappingPanel', () => {
     it('says plainly that Open311 cannot send status back', async () => {
         await mount(<MappingPanel integration={integration({ platform: 'tyler', config: { default_service_code: 'GEN' } })}
             platform={TYLER_PLATFORM} onSaved={() => { }} />);
-        expect(container.textContent).toContain('Open311 has no way to send a status change back');
+        expect(container.textContent).toContain('Open311 can’t send status back');
         expect(container.textContent).toContain('fallback service code (GEN)');
         expect(container.querySelector('#map-out-7-open')).toBeNull();
         expect(container.querySelector('[aria-label="Import reports filed in Tyler"]')).toBeTruthy();

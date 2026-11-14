@@ -107,7 +107,7 @@ describe('a photo held back from the tracker', () => {
         // a resident actually cares about.
         const notice = (await screen.findByText(/waiting to be checked/i)).closest('div')!;
         expect(notice.textContent).toMatch(/blurred automatically/i);
-        expect(notice.textContent).toMatch(/does not hold up the report/i);
+        expect(notice.textContent).toMatch(/report itself isn't held up/i);
     });
 
     it('never puts the held photo itself on a public page', async () => {

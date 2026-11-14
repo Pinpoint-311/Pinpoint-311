@@ -691,11 +691,10 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                     : `${selectedRequest.photos_pending_review} photos are waiting to be checked`}
                             </h3>
                             <p className="text-sm text-amber-200/70">
-                                Faces and license plates could not be blurred automatically, so
+                                Faces and plates couldn't be blurred automatically, so
                                 {selectedRequest.photos_pending_review === 1 ? ' it is ' : ' they are '}
-                                not shown here. A staff member will look and either publish or
-                                delete {selectedRequest.photos_pending_review === 1 ? 'it' : 'them'}.
-                                This does not hold up the report itself.
+                                hidden until staff publish or delete {selectedRequest.photos_pending_review === 1 ? 'it' : 'them'}.
+                                The report itself isn't held up.
                             </p>
                         </Card>
                     </div>
@@ -1126,7 +1125,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                 </div>
                             ) : (
                                 <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-center">
-                                    <p className="text-white/40 text-sm">None of your submissions match the current filters</p>
+                                    <p className="text-white/40 text-sm">No requests match these filters</p>
                                 </div>
                             )}
                         </div>

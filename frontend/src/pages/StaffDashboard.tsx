@@ -1714,7 +1714,7 @@ export default function StaffDashboard() {
                                                         <span className="text-[10px] font-mono text-white/30">{ext}</span>
                                                     </button>
                                                 ))}
-                                                <p className="px-2.5 pb-1 text-[10px] text-white/30 leading-snug">Same analytical fields as the Research Portal export, plus operational detail (exact address, assignee, notes). Admin only; every export is audit-logged.</p>
+                                                <p className="px-2.5 pb-1 text-[10px] text-white/30 leading-snug">Research fields plus exact address, assignee and notes. Admin only; every export is audit-logged.</p>
                                                 <div className="border-t border-white/10 my-1.5" />
                                                 </>}
                                                 <h3 className="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold text-white/40 uppercase tracking-wider">Statistics</h3>
@@ -1763,7 +1763,7 @@ export default function StaffDashboard() {
                                                     : `${statsErrors.length} sections could not be loaded`}
                                             </p>
                                             <p className="text-xs text-amber-200/80 mt-1">
-                                                Everything else on this page is up to date.
+                                                The rest is up to date.
                                             </p>
                                             <ul className="mt-2 space-y-1">
                                                 {statsErrors.map((e, i) => (
@@ -2202,7 +2202,7 @@ export default function StaffDashboard() {
                                                 onClick={async () => {
                                                     if (!await dialog.confirm({
                                                         title: 'Clear this conversation?',
-                                                        message: 'The questions and answers above will be discarded. This cannot be undone.',
+                                                        message: 'The conversation will be cleared. This can\'t be undone.',
                                                         variant: 'danger',
                                                         confirmText: 'Clear',
                                                     })) return;
@@ -2242,7 +2242,7 @@ export default function StaffDashboard() {
                                                 background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.8)', alignSelf: 'flex-start'
                                             }}
                                         >
-                                            I'm the AI Analytics Advisor. Ask about trends, equity metrics, response times, sentiment, and more.
+                                            Ask about trends, equity, response times or sentiment.
                                         </div>
                                     )}
 
@@ -2929,7 +2929,7 @@ export default function StaffDashboard() {
                                                 <button
                                                     onClick={handleRefreshWorkOrder}
                                                     disabled={woRefresh.busy}
-                                                    title={`Pull the latest work-order status (assignment, schedule, resolution) from ${selectedRequest.external_links!.join(', ')}`}
+                                                    title={`Pull the latest work-order status from ${selectedRequest.external_links!.join(', ')}`}
                                                     className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-white/70 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors disabled:opacity-50"
                                                 >
                                                     <RefreshCw className={`w-3.5 h-3.5 ${woRefresh.busy ? 'animate-spin' : ''}`} aria-hidden="true" />
@@ -3128,7 +3128,7 @@ export default function StaffDashboard() {
                                                         // Show confirmation before placing on legal hold
                                                         if (await dialog.confirm({
                                                             title: 'Place this request under legal hold?',
-                                                            message: 'The retention policy will not archive or delete this record while the hold is on.',
+                                                            message: 'Retention won\'t archive or delete it while the hold is on.',
                                                             variant: 'warning',
                                                             confirmText: 'Place hold',
                                                         })) {
@@ -3138,7 +3138,7 @@ export default function StaffDashboard() {
                                                                 });
                                                                 setSelectedRequest(updated);
                                                                 setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
-                                                                announce('Legal hold placed. This record is now exempt from the retention policy.');
+                                                                announce('Legal hold placed. Exempt from retention.');
                                                             } catch (err) {
                                                                 console.error('Failed to enable legal hold:', err);
                                                                 announce('Couldn\'t place the legal hold. Try again.', 'assertive');
@@ -3192,7 +3192,7 @@ export default function StaffDashboard() {
                                             a report back is not the risky direction. */}
                                         {categoryHidden ? (
                                             <p className="text-[11px] text-white/45 text-center py-1">
-                                                This category is hidden from public view, so this report is already off the public map and list.
+                                                Category is hidden, so this report is already off the public map and list.
                                             </p>
                                         ) : (<>
                                         <button
@@ -3202,8 +3202,8 @@ export default function StaffDashboard() {
                                                 const nowArchived = selectedRequest.public_archived !== true;
                                                 if (nowArchived && !await dialog.confirm({
                                                     title: 'Archive this report from public view?',
-                                                    message: 'It comes off the public tracker and map right away. ' +
-                                                        'Nothing is deleted: residents with the link can still see it, and it stays in research exports.',
+                                                    message: 'It leaves the public tracker and map now. ' +
+                                                        'Nothing is deleted: the link still works, and it stays in research exports.',
                                                     variant: 'warning',
                                                     confirmText: 'Archive',
                                                 })) return;
@@ -3214,7 +3214,7 @@ export default function StaffDashboard() {
                                                     setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
                                                     loadAuditLog(selectedRequest.service_request_id);
                                                     announce(nowArchived
-                                                        ? 'Archived from public view. The report is off the public tracker and map.'
+                                                        ? 'Archived from public view.'
                                                         : 'Restored to public view.');
                                                 } catch (err) {
                                                     console.error('Failed to change public visibility:', err);
@@ -3239,7 +3239,7 @@ export default function StaffDashboard() {
 
                                         {selectedRequest.public_archived === true && (
                                             <p className="text-[11px] text-white/40 text-center">
-                                                Off the public tracker and map. The report stays &mdash; residents with the link still see it, and it is still in research exports.
+                                                Off the public tracker and map. Not deleted: the link still works, and it&apos;s in research exports.
                                             </p>
                                         )}
                                         </>)}
@@ -3310,10 +3310,8 @@ export default function StaffDashboard() {
                                                             : `${selectedRequest.media_pending_review.length} photos need your review`}
                                                     </p>
                                                     <p className="text-xs text-amber-200/70 mb-3">
-                                                        The automatic face and license-plate blur could not run on
-                                                        these, so they have been kept off the public tracker, the map
-                                                        and the Open311 feed. Check for faces and plates before
-                                                        releasing one.
+                                                        Auto-blur couldn&apos;t run, so these are off the public tracker, map and
+                                                        Open311 feed. Check for faces and plates before releasing.
                                                     </p>
                                                     <div className="flex gap-3 flex-wrap">
                                                         {selectedRequest.media_pending_review.map((photo, i) => (
@@ -3419,7 +3417,7 @@ export default function StaffDashboard() {
                                                             )}
                                                             {!aiRan && !hasError && (
                                                                 <p className="text-xs text-white/50 mb-3">
-                                                                    AI summary is off or not configured — these facts are computed directly from your town's records.
+                                                                    AI summary is off. These facts come straight from your records.
                                                                 </p>
                                                             )}
 
@@ -4139,7 +4137,7 @@ export default function StaffDashboard() {
                                                 <div className="mb-4">
                                                     <CommentEmptyState
                                                         title="No comments yet"
-                                                        hint="Internal notes stay with staff; public replies reach the reporter."
+                                                        hint="Internal notes and resident replies"
                                                     />
                                                 </div>
                                             )}
@@ -4455,13 +4453,13 @@ export default function StaffDashboard() {
                             This hides the request
                         </p>
                         <p className="text-white/60 text-sm mt-2">
-                            It's removed from normal views but stays available to administrators.
+                            Admins can still see it.
                         </p>
                     </div>
 
                     <Textarea
                         label="Justification *"
-                        placeholder="Explain why this request should be deleted (at least 10 characters)..."
+                        placeholder="Why delete it? (at least 10 characters)"
                         value={deleteJustification}
                         onChange={(e) => setDeleteJustification(e.target.value)}
                         required
@@ -4508,7 +4506,7 @@ export default function StaffDashboard() {
                     />
                 )}
                 <p className="mt-3 text-center text-sm text-white/60">
-                    Press Escape or use the close button to return.
+                    Press Escape to close.
                 </p>
             </Modal>
             {/* Notification Settings Modal */}

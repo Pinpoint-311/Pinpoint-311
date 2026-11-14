@@ -411,7 +411,7 @@ export function ServiceCategoriesTab({ services, setServices, loadTabData, setSh
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div>
                     <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Service Categories</h1>
-                    <p className="text-sm text-white/50 mt-1">Configure portal categories, assignment rules, and automated spatial routing</p>
+                    <p className="text-sm text-white/50 mt-1">Categories, assignment and routing</p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
                     {iconSuggestions.length > 0 && (
@@ -421,7 +421,7 @@ export function ServiceCategoriesTab({ services, setServices, loadTabData, setSh
                             onClick={applyIconSuggestions}
                             disabled={applyingIcons}
                             className="w-full sm:w-auto"
-                            title="Pick an icon from each category's name, for categories still using the default icon"
+                            title="Suggest icons for categories still on the default"
                         >
                             {applyingIcons ? 'Applying…' : `Suggest icons (${iconSuggestions.length})`}
                         </Button>
@@ -514,7 +514,7 @@ export function DepartmentsTab({
                                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                                     <div>
                                         <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Departments</h1>
-                                        <p className="text-sm text-white/50 mt-1">The teams reports are assigned to, and where their notifications go</p>
+                                        <p className="text-sm text-white/50 mt-1">Teams and where their notifications go</p>
                                     </div>
                                     <Button
                                         leftIcon={<Plus className="w-4 h-4" />}
@@ -635,7 +635,7 @@ export function DepartmentsTab({
                                         <Building2 className="w-12 h-12 mx-auto text-white/20 mb-3" />
                                         <p className="text-white/60">No departments yet.</p>
                                         <p className="text-white/40 text-sm mt-1">
-                                            Add one to organize staff and route reports to the right team.
+                                            Add one to route reports to a team.
                                         </p>
                                     </div>
                                 )}
@@ -1266,7 +1266,7 @@ export default function AdminConsole() {
             setOsmSearchResults(response.results);
 
             if (response.results.length === 0) {
-                void dialog.alert({ title: "No matches found", message: "No matching municipalities found. Try a different search term.", variant: 'default' });
+                void dialog.alert({ title: "No matches found", message: "No matches. Try another search.", variant: 'default' });
             }
         } catch (err) {
             console.error('OSM search failed:', err);
@@ -1354,7 +1354,7 @@ export default function AdminConsole() {
     const handleDeleteUser = async (userId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete User',
-            message: 'Are you sure you want to delete this user?\n\nThis action cannot be undone.',
+            message: 'This can\'t be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
@@ -1386,7 +1386,7 @@ export default function AdminConsole() {
     const handleDeleteService = async (serviceId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete Service',
-            message: 'Are you sure you want to delete this service?\n\nThis action cannot be undone.',
+            message: 'This can\'t be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
@@ -1566,7 +1566,7 @@ export default function AdminConsole() {
     const handleDeleteDepartment = async (deptId: number) => {
         const confirmed = await dialog.confirm({
             title: 'Delete Department',
-            message: 'Are you sure you want to delete this department?\n\nThis action cannot be undone.',
+            message: 'This can\'t be undone.',
             variant: 'danger',
             confirmText: 'Delete',
         });
@@ -2262,20 +2262,20 @@ export default function AdminConsole() {
                                                nothing about whether they were
                                                set up. They are ticks in Setup &
                                                Integrations now. */
-                                            { key: 'research_portal' as const, label: 'Research Portal', desc: 'Give researchers access to anonymized data exports.', icon: FlaskConical, color: 'violet' },
-                                            { key: 'unlisted_reports' as const, label: 'Unlisted Reports', desc: 'Let residents keep a report off the public map. Staff still see it.', icon: EyeOff, color: 'slate' },
+                                            { key: 'research_portal' as const, label: 'Research Portal', desc: 'Anonymized data exports for researchers.', icon: FlaskConical, color: 'violet' },
+                                            { key: 'unlisted_reports' as const, label: 'Unlisted Reports', desc: 'Residents can keep a report off the public map. Staff still see it.', icon: EyeOff, color: 'slate' },
                                             /* The description is deliberately explicit about what lands
                                                in the town's database, because that is the records
                                                question a clerk has to be able to answer: one
                                                multiple-choice answer and a timestamp, no free text, no
                                                identity. Longer feedback goes to email instead, so it
                                                never becomes a record this town holds. */
-                                            { key: 'platform_feedback' as const, label: 'Platform Feedback', desc: 'Ask residents one anonymous question about how easy reporting was. Stores only the answer: no name, no comments. Longer feedback goes to the email below.', icon: MessageSquareHeart, color: 'sky' },
+                                            { key: 'platform_feedback' as const, label: 'Platform Feedback', desc: 'One anonymous question on how easy reporting was. Stores only the answer: no name, no comments. Longer feedback goes to the email below.', icon: MessageSquareHeart, color: 'sky' },
                                             /* Spelled out because it is the one module that reads
                                                resident PII across reports, and an administrator
                                                turning it on is making a privacy decision. Every
                                                clause below is enforced on the server, not here. */
-                                            { key: 'resident_history' as const, label: 'Resident History', desc: 'Show staff a resident\u2019s other reports and allow search by email or name. Every lookup is logged.', icon: UserSearch, color: 'blue' },
+                                            { key: 'resident_history' as const, label: 'Resident History', desc: 'Staff see a resident\u2019s other reports and can search by email or name. Every lookup is logged.', icon: UserSearch, color: 'blue' },
                                         ].map((mod, idx) => {
                                             const Icon = mod.icon;
                                             const isOn = modules[mod.key];
@@ -2348,8 +2348,8 @@ export default function AdminConsole() {
                                                             />
                                                             <p id="platform-feedback-email-help" className="text-white/50 text-xs mt-2">
                                                                 {platformFeedbackEmail.trim()
-                                                                    ? `Residents who answer see a "Want to tell us more?" link that emails ${platformFeedbackEmail.trim()}. Those messages are not stored here.`
-                                                                    : 'Leave empty and no "tell us more" link is shown. Residents can still answer the one question.'}
+                                                                    ? `Residents get a "Want to tell us more?" link to ${platformFeedbackEmail.trim()}. Not stored here.`
+                                                                    : 'Empty: no "tell us more" link.'}
                                                             </p>
                                                         </div>
                                                     )}
@@ -2365,7 +2365,7 @@ export default function AdminConsole() {
                                                                 <ChevronRight className="h-4 w-4 mt-px shrink-0 text-white/50 transition-transform group-open/packs:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                                                                 <span className="min-w-0 flex-1">
                                                                     <span className="block text-xs font-medium text-white/80">Research field packs</span>
-                                                                    <span className="block text-[11px] text-white/50 mt-0.5">The groups of fields researchers receive in each export.</span>
+                                                                    <span className="block text-[11px] text-white/50 mt-0.5">Field groups in each export</span>
                                                                 </span>
                                                                 <span className="shrink-0 text-[11px] text-white/50 mt-px">
                                                                     {researchPacks.filter((pk) => packSwitches[pk.id] ?? pk.enabled).length} of {researchPacks.length} on
@@ -2431,7 +2431,7 @@ export default function AdminConsole() {
                                             </div>
                                             <div>
                                                 <h2 className="text-sm font-semibold text-white">Public Tracker Archival</h2>
-                                                <p className="text-xs text-white/40">Keep the public map and tracker readable as the years add up</p>
+                                                <p className="text-xs text-white/40">Declutter the public map and tracker</p>
                                             </div>
                                         </div>
                                     </div>
@@ -2452,12 +2452,12 @@ export default function AdminConsole() {
                                             aria-describedby="public-archive-days-help"
                                         />
                                         <p id="public-archive-days-help" className="text-white/50 text-xs mt-2">
-                                            Remove closed reports from the public tracker and map after this many days. Staff and direct links still reach them. Leave empty to keep everything listed.
+                                            From the public tracker and map only. Staff and direct links still reach them. Empty keeps all listed.
                                         </p>
                                         <p className="text-white/40 text-xs mt-2">
                                             {publicArchiveDays && Number(publicArchiveDays) > 0
-                                                ? `Closed reports leave the public tracker and map ${publicArchiveDays} days after closing. Nothing is deleted, and clearing this number brings them back.`
-                                                : 'Not set. All closed reports stay on the public tracker and map unless a resident unlisted them.'}
+                                                ? `Closed reports leave the public tracker and map after ${publicArchiveDays} days. Nothing is deleted; clearing this brings them back.`
+                                                : 'Not set. Closed reports stay public unless a resident unlisted them.'}
                                         </p>
                                     </div>
                                 </div>
@@ -2490,7 +2490,7 @@ export default function AdminConsole() {
                                                     <AlertTriangle className="w-4 h-4 text-yellow-400" />
                                                 </div>
                                                 <p className="text-sm text-yellow-300">
-                                                    A map provider must be configured first — see Service Providers → Maps.
+                                                    Set up a map provider first (Service Providers → Maps).
                                                 </p>
                                             </div>
                                         </div>
@@ -2552,7 +2552,7 @@ export default function AdminConsole() {
                                                                 variant="ghost"
                                                                 aria-label="Clear municipality boundary"
                                                                 onClick={async () => {
-                                                                    if (await dialog.confirm({ title: 'Clear the municipality boundary?', message: 'The saved boundary will be removed from the map settings.', variant: 'danger', confirmText: 'Clear' })) {
+                                                                    if (await dialog.confirm({ title: 'Clear the municipality boundary?', message: 'The saved boundary will be removed.', variant: 'danger', confirmText: 'Clear' })) {
                                                                         try {
                                                                             await api.saveTownshipBoundary({});
                                                                             setTownshipBoundary(null);
@@ -2699,7 +2699,7 @@ export default function AdminConsole() {
                                                             setTimeout(() => setSaveMessage(null), 3000);
                                                         } catch (err) {
                                                             console.error('Failed to upload GeoJSON:', err);
-                                                            void dialog.alert({ title: "Upload didn't work", message: "The GeoJSON file could not be uploaded. Make sure it is valid JSON.", variant: 'warning' });
+                                                            void dialog.alert({ title: "Upload didn't work", message: "Upload failed. Check that the file is valid JSON.", variant: 'warning' });
                                                         }
                                                         e.target.value = '';
                                                     }}
@@ -2722,7 +2722,7 @@ export default function AdminConsole() {
                                                     </div>
                                                     <div className="min-w-0">
                                                         <h2 className="text-sm font-semibold text-white">Custom Map Layers</h2>
-                                                        <p className="text-xs text-white/40 mt-0.5">Infrastructure assets displayed on the portal map, and polygon layers (parcels, zones) recorded on reports</p>
+                                                        <p className="text-xs text-white/40 mt-0.5">Assets on the portal map, and polygons (parcels, zones) recorded on reports</p>
                                                     </div>
                                                 </div>
                                                 <div className="flex flex-wrap sm:justify-end gap-2">
@@ -2903,8 +2903,7 @@ export default function AdminConsole() {
                                 <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
                                     <h2 className="text-2xl font-bold text-white mb-2">Document Retention</h2>
                                     <p className="text-white/60">
-                                        Set how long this town keeps closed requests, and what is removed
-                                        when that period is up.
+                                        How long closed requests are kept, and what is removed after.
                                     </p>
                                 </motion.div>
 
@@ -2934,7 +2933,7 @@ export default function AdminConsole() {
                                                     {retentionPolicy.detail}
                                                 </p>
                                                 <p className="text-white/50 text-sm leading-relaxed">
-                                                    Set a retention period below to start it.
+                                                    Set a period below to start.
                                                 </p>
                                             </div>
                                         </div>
@@ -3021,7 +3020,7 @@ export default function AdminConsole() {
                                         badge={<Badge variant="danger">{deletedRequests.length}</Badge>}
                                     >
                                         <p className="text-white/60 mb-4 text-sm">
-                                            These requests have been soft-deleted by administrators and are no longer visible to staff.
+                                            Soft-deleted by admins. Hidden from staff.
                                         </p>
                                         <div className="space-y-3 max-h-64 overflow-y-auto">
                                             {deletedRequests.map((req) => (
@@ -3073,7 +3072,7 @@ export default function AdminConsole() {
                                 {/* The two answers that make a policy */}
                                 <AccordionSection
                                     title="Retention Policy Configuration"
-                                    subtitle="How long records are kept, and what is removed when that is up"
+                                    subtitle="How long records are kept, and what is removed after"
                                     icon={Clock}
                                     iconClassName="text-amber-400"
                                 >
@@ -3208,8 +3207,8 @@ export default function AdminConsole() {
                                             {/* Said before the download, not after. */}
                                             {exportFields.some(f => f.sensitive && exportChosen.has(f.id)) && (
                                                 <p role="alert" className="text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
-                                                    This export identifies the people who filed these reports. Release it
-                                                    only if the request covers their details. Every export is logged.
+                                                    Identifies the people who filed these reports. Release only if the request
+                                                    covers their details. Every export is logged.
                                                 </p>
                                             )}
 
@@ -3254,8 +3253,7 @@ export default function AdminConsole() {
                                         <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
                                             {retentionPreview.blocked === 'legal_hold' ? (
                                                 <p className="p-4 text-sm text-amber-200">
-                                                    The instance-wide legal hold is on, so nothing is eligible. Lift the
-                                                    hold to run retention.
+                                                    Instance-wide legal hold is on. Lift it to run retention.
                                                 </p>
                                             ) : retentionPreview.blocked === 'unconfigured' ? (
                                                 /* Not "nothing is eligible". Nothing has been *measured* —
@@ -3424,7 +3422,7 @@ export default function AdminConsole() {
                                             <div className="flex gap-3">
                                                 <Button
                                                     onClick={async () => {
-                                                        if (!await dialog.confirm({ title: 'Create a backup now?', message: 'A new database backup will be created now.', confirmText: 'Create backup' })) return;
+                                                        if (!await dialog.confirm({ title: 'Create a backup now?', message: 'A database backup will be created now.', confirmText: 'Create backup' })) return;
                                                         setIsCreatingBackup(true);
                                                         try {
                                                             const result = await api.createBackup();
@@ -3582,7 +3580,7 @@ export default function AdminConsole() {
                         <p className="text-xs text-white/40">Username</p>
                         <p className="text-sm text-white/70 font-mono">@{editingUser?.username}</p>
                         <p className="text-[11px] text-white/35 mt-1">
-                            The username can&apos;t be changed because this person&apos;s history is tied to it.
+                            Can&apos;t be changed; their history is tied to it.
                         </p>
                     </div>
                     <Input
@@ -3739,7 +3737,7 @@ export default function AdminConsole() {
                         </div>
                     ) : eligiblePreview?.blocked === 'legal_hold' ? (
                         <p className="text-sm text-amber-200">
-                            The instance-wide legal hold is on, so nothing can be archived until it is lifted.
+                            Instance-wide legal hold is on. Nothing can be archived until it&apos;s lifted.
                         </p>
                     ) : !eligiblePreview?.summary || eligiblePreview.summary.total === 0 ? (
                         <div className="text-center py-8 text-white/60">
@@ -3822,7 +3820,7 @@ export default function AdminConsole() {
                     ) : (
                         <>
                             <p className="text-white/60 text-sm">
-                                These requests have been flagged and are protected from automatic archival or deletion.
+                                Protected from automatic archival or deletion.
                             </p>
                             <div className="space-y-3 max-h-[60vh] overflow-y-auto">
                                 {legalHoldRequests.map((req) => (
@@ -3929,7 +3927,7 @@ export default function AdminConsole() {
                                 placeholder="What residents should report here"
                                 className="w-full rounded-xl bg-white/[0.06] border border-white/15 text-sm text-white placeholder-white/35 px-3 py-2 focus:outline-none focus:border-primary-400/60"
                             />
-                            <p className="text-xs text-white/40 mt-1">Shown to residents under the category name. Renaming also updates existing reports in this category.</p>
+                            <p className="text-xs text-white/40 mt-1">Shown under the category name. Renaming updates existing reports.</p>
                         </div>
                     </div>
 
@@ -3976,11 +3974,11 @@ export default function AdminConsole() {
                     <div className="space-y-2.5">
                         <div>
                             <label className="block text-xs font-bold uppercase tracking-wider text-white/60">Location</label>
-                            <p className="text-xs text-white/45 mt-1">What residents are asked for when they pick this category.</p>
+                            <p className="text-xs text-white/45 mt-1">What residents are asked for</p>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Location">
                             {([
-                                { value: 'required', label: 'Required', desc: 'A pin or an address is needed to submit', icon: MapPinned, color: 'text-rose-300' },
+                                { value: 'required', label: 'Required', desc: 'Pin or address needed', icon: MapPinned, color: 'text-rose-300' },
                                 { value: 'optional', label: 'Optional', desc: 'Map is shown and can be skipped', icon: MapPin, color: 'text-sky-300' },
                                 { value: 'hidden', label: 'Not collected', desc: 'No map on the form', icon: MapPinOff, color: 'text-slate-300' },
                             ] as const).map(option => {
@@ -4016,12 +4014,12 @@ export default function AdminConsole() {
                         </div>
                         {serviceRouting.routing_mode === 'road_based' && (
                             <p className="text-xs text-amber-300/80">
-                                Road-based routing decides from the pin, so this category always offers the map.
+                                Road-based routing needs the pin, so the map is always shown.
                             </p>
                         )}
                         {serviceRouting.location_mode === 'hidden' && (
                             <p className="text-xs text-white/45">
-                                These reports won't appear on the map, and any location an outside app sends is discarded.
+                                Not on the map. Locations from outside apps are discarded.
                             </p>
                         )}
                     </div>
@@ -4044,7 +4042,7 @@ export default function AdminConsole() {
                             </div>
                             <div className="flex-1 min-w-0">
                                 <div className="font-semibold text-sm text-white tracking-tight">Hide reports for {serviceRouting.service_name || editingService?.service_name || 'this category'} from standard public view</div>
-                                <div className="text-xs text-white/50 mt-0.5">Keeps every report in this category off the public map and list.</div>
+                                <div className="text-xs text-white/50 mt-0.5">Off the public map and list.</div>
                             </div>
                             <span className={`mt-1 w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 ${serviceRouting.hidden_from_public ? 'bg-primary-500' : 'bg-white/15'}`} aria-hidden="true">
                                 <span className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${serviceRouting.hidden_from_public ? 'translate-x-4' : ''}`} />
@@ -4054,16 +4052,16 @@ export default function AdminConsole() {
                             <div className="p-4 rounded-2xl bg-slate-800/50 border border-white/10 space-y-2">
                                 <p className="text-xs font-semibold text-white/80">What this does</p>
                                 <ul className="text-xs text-white/60 space-y-1.5 list-disc pl-4">
-                                    <li>Reports in this category, including ones already filed, don't appear on the public map or list. Turning this off brings them back.</li>
-                                    <li>Staff see and work these reports as usual.</li>
-                                    <li>Residents can still open their own report with its tracking link, and anyone they share the link with can see it.</li>
-                                    <li>Residents see a notice about this when they choose the category.</li>
+                                    <li>Hides new and existing reports from the public map and list. Turning it off brings them back.</li>
+                                    <li>Staff work them as usual.</li>
+                                    <li>Anyone with the tracking link can still view the report.</li>
+                                    <li>Residents see a notice when they pick the category.</li>
                                 </ul>
                                 <p className="text-xs font-semibold text-white/80 pt-1">What it doesn't do</p>
                                 <ul className="text-xs text-white/60 space-y-1.5 list-disc pl-4">
                                     <li>Nothing is deleted, redacted, or encrypted differently.</li>
-                                    <li>These reports are still public records and can be released in response to a records request.</li>
-                                    <li>They're still counted in statistics and included in anonymized research exports.</li>
+                                    <li>Still public records; can be released on request.</li>
+                                    <li>Still in statistics and anonymized research exports.</li>
                                 </ul>
                             </div>
                         )}
@@ -4088,8 +4086,7 @@ export default function AdminConsole() {
                             </label>
                         </div>
                         <p className="text-xs text-white/50">
-                            Target time from submission to closure. Leave blank to exclude this category
-                            from SLA reporting.
+                            Submission to closure. Blank excludes it from SLA reporting.
                         </p>
                         <div className="flex items-center gap-2">
                             <input
@@ -4208,7 +4205,7 @@ export default function AdminConsole() {
                                             {(serviceRouting.routing_config.staff_ids || []).length === 0 ? (
                                                 <p className="text-xs text-amber-400">No staff selected. Reports go to all staff.</p>
                                             ) : (
-                                                <p className="text-xs text-white/50">Each new report goes to one person: the first one you ticked who is still active (and in this category's department, if it has one). The others are backups, in the order you ticked them.</p>
+                                                <p className="text-xs text-white/50">Goes to the first ticked person who is active (and in this category's department, if set). Others are backups, in order.</p>
                                             )}
                                         </div>
                                     )}
@@ -4223,7 +4220,7 @@ export default function AdminConsole() {
                             <h4 className="font-bold text-purple-300 flex items-center gap-2 text-sm tracking-wide">
                                 <AlertTriangle className="w-4 h-4 text-purple-400" /> Third Party Only (Blocks Portal Submission)
                             </h4>
-                            <p className="text-xs text-white/60">Residents can’t submit this category in the portal. They see your message and the contacts below instead.</p>
+                            <p className="text-xs text-white/60">Residents can’t submit this in the portal. They see your message and contacts instead.</p>
 
                             <div className="space-y-2">
                                 <label className="block text-sm font-medium text-white/70">Message to Display</label>
@@ -4334,8 +4331,7 @@ export default function AdminConsole() {
                                         )}
                                 </select>
                                 <p className="text-xs text-white/45">
-                                    Pick an agency to invert the rule: they maintain everything
-                                    except the roads you list as the municipality's.
+                                    Pick an agency to invert it: they get every road except the municipality's.
                                 </p>
                             </div>
 
@@ -4421,7 +4417,7 @@ export default function AdminConsole() {
                                             {(serviceRouting.routing_config.staff_ids || []).length === 0 ? (
                                                 <p className="text-xs text-amber-400">No staff selected. Reports go to all staff.</p>
                                             ) : (
-                                                <p className="text-xs text-white/50">Each new report goes to one person: the first one you ticked who is still active (and in this category's department, if it has one). The others are backups, in the order you ticked them.</p>
+                                                <p className="text-xs text-white/50">Goes to the first ticked person who is active (and in this category's department, if set). Others are backups, in order.</p>
                                             )}
                                         </div>
                                     )}
@@ -4460,7 +4456,7 @@ export default function AdminConsole() {
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                     <div>
                                         <label className="block text-xs font-bold uppercase tracking-wider text-white">3rd Party Agencies & Contacts</label>
-                                        <p className="text-xs text-white/50">Add 3rd party agencies (e.g. PennDOT, Mercer County DPW) with their contact info & road lists.</p>
+                                        <p className="text-xs text-white/50">Agencies like PennDOT, with contacts and road lists.</p>
                                     </div>
                                     <button
                                         type="button"
@@ -4598,7 +4594,7 @@ export default function AdminConsole() {
                                                     id={`agency-roads-${idx}`}
                                                     label={`Roads handled by ${agency.name || 'this agency'}`}
                                                     tone="danger"
-                                                    hint={`Reports on these roads are redirected to ${agency.name || 'this agency'} instead of filed.`}
+                                                    hint={`Redirected to ${agency.name || 'this agency'}, not filed.`}
                                                     value={agency.road_list || ''}
                                                     onChange={(val) => {
                                                         const updated = [...(serviceRouting.routing_config.third_party_contacts || [])];
@@ -4632,7 +4628,7 @@ export default function AdminConsole() {
                                                                     <span className={limit.resolved ? 'text-white/70' : 'text-amber-200'}>
                                                                         {limit.resolved
                                                                             ? limit.message
-                                                                            : `${limit.entry}: Limits not found on the map, so the whole road is treated as theirs.`}
+                                                                            : `${limit.entry}: limits not found, so the whole road counts.`}
                                                                     </span>
                                                                 </li>
                                                             ))}
@@ -4646,7 +4642,7 @@ export default function AdminConsole() {
 
                                 {(serviceRouting.routing_config.third_party_contacts || []).length === 0 && (
                                     <div className="p-5 rounded-3xl bg-white/[0.02] border border-dashed border-white/15 text-center text-xs text-white/40">
-                                        No 3rd party agencies added yet. Select "+ Add 3rd Party Agency" above to add agencies like PennDOT or Mercer County DPW.
+                                        No agencies yet.
                                     </div>
                                 )}
 
@@ -4713,7 +4709,7 @@ export default function AdminConsole() {
                             </div>
 
                             {serviceRouting.routing_config.custom_questions.length === 0 ? (
-                                <p className="text-sm text-white/40 italic">No custom questions. Add questions to collect additional info from residents.</p>
+                                <p className="text-sm text-white/40 italic">No custom questions.</p>
                             ) : (
                                 <div className="space-y-3">
                                     {serviceRouting.routing_config.custom_questions.map((q, idx) => (
@@ -5168,7 +5164,7 @@ export default function AdminConsole() {
                                     )}
 
                                     <p className="text-xs text-white/40">
-                                        Press Enter or click Search to find boundaries. Select a result to load its boundary.
+                                        Search, then pick a result to load its boundary.
                                     </p>
                                 </div>
                             )}

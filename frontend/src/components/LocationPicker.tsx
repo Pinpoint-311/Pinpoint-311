@@ -874,7 +874,7 @@ export default function LocationPicker({
                 >
                     <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" aria-hidden="true" />
                     <span className="text-red-300">
-                        This location is outside the municipal boundary. Choose a location within the municipality.
+                        Outside the municipal boundary. Choose a spot inside it.
                     </span>
                 </div>
             )}
@@ -883,7 +883,7 @@ export default function LocationPicker({
             {!value?.lat && !value?.lng && !isLoading && !mapUnavailable ? (
                 <div className="flex items-center justify-center gap-2 text-sm bg-white/5 rounded-xl px-4 py-3 border border-white/10">
                     <MapPin className="w-4 h-4 text-primary-400 shrink-0" aria-hidden="true" />
-                    <span className="text-white/70">Tap the map to select a location, or search above</span>
+                    <span className="text-white/70">Tap the map or search above</span>
                 </div>
             ) : value?.lat && value?.lng ? (
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-3 text-sm bg-white/5 rounded-xl px-4 py-3 border border-white/10">

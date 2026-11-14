@@ -436,7 +436,7 @@ export const useConfirmLegalHold = () => {
                 <div className="space-y-2">
                     <p>Place request <strong className="text-amber-400">{requestId}</strong> under Legal Hold?</p>
                     <p className="text-slate-400 text-sm">
-                        This will prevent the record from being archived or deleted by the retention policy.
+                        Retention won&apos;t archive or delete it while held.
                     </p>
                 </div>
             ),

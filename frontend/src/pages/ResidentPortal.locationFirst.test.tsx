@@ -204,7 +204,7 @@ describe('location-first home', () => {
         const user = userEvent.setup();
         render(<ResidentPortal />);
         await pinAt(user, 'outside');
-        expect(await screen.findByText(/outside the area this service covers/)).toBeTruthy();
+        expect(await screen.findByText(/outside the service area/)).toBeTruthy();
         expect(api.getServices).not.toHaveBeenCalled();
         expect(screen.queryByRole('button', { name: /Pothole/ })).toBeNull();
     });
@@ -289,7 +289,7 @@ describe('a town portal (mode off)', () => {
         await waitFor(() => expect(api.getServices).toHaveBeenCalledWith());
         expect(screen.getByRole('link', { name: 'Staff Login' })).toBeTruthy();
         expect(screen.queryByRole('heading', { name: 'Where is the problem?' })).toBeNull();
-        expect(screen.getByText(/Select a category below to get started/)).toBeTruthy();
+        expect(screen.getByText(/Choose a category below/)).toBeTruthy();
         expect(api.resolveLocation).not.toHaveBeenCalled();
     });
 });

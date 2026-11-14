@@ -149,9 +149,8 @@ export function ArcGisImportForm({ onCancel, onCreated, onBusyChange }: ImportFo
     return (
         <div className="space-y-4">
             <p className="text-sm text-white/70">
-                Paste a link to an ArcGIS layer: its REST address (ending in /FeatureServer/0), its
-                service, or its ArcGIS Online page. The features are downloaded and kept inside the
-                township, the same as an uploaded file.
+                Paste an ArcGIS layer's REST address (ending in /FeatureServer/0), service or ArcGIS Online
+                page. Features are downloaded and clipped to the township, like an uploaded file.
             </p>
             <form onSubmit={check} className="space-y-3" aria-describedby={id('url-help')}>
                 <Input label="ArcGIS link" type="url" inputMode="url" autoComplete="off" spellCheck={false}
@@ -168,15 +167,13 @@ export function ArcGisImportForm({ onCancel, onCreated, onBusyChange }: ImportFo
                     </summary>
                     <div className="pt-2 space-y-1">
                         <p className="text-xs text-white/60">
-                            Most county and town layers are public and need nothing here. If "Check link"
-                            says the layer needs a token, get one from whoever runs that ArcGIS site.
+                            Most layers are public. If "Check link" asks for a token, get one from whoever runs that ArcGIS site.
                         </p>
                         <Input label="Sign-in token" type="password" autoComplete="off" spellCheck={false}
                             value={token} onChange={e => setToken(e.target.value)} maxLength={4096}
                             disabled={!!progress} aria-describedby={id('token-help')} />
                         <p id={id('token-help')} className="text-xs text-white/60">
-                            Used for this import only and never saved. A layer that needs a token can't sync
-                            automatically; refresh it by hand.
+                            Used once, never saved. Token layers can't auto-sync; refresh them by hand.
                         </p>
                     </div>
                 </details>
@@ -243,7 +240,7 @@ export function ArcGisImportForm({ onCancel, onCreated, onBusyChange }: ImportFo
                         disabled={!!progress} />
                     {found?.clipped
                         ? <p className="text-xs text-white/60">Only what is in {found.area} is kept: shapes mostly inside it, trimmed at its edge, and points within 100 m of it.</p>
-                        : <p className="text-xs text-white/60">No township boundary is set, so every feature is imported. Set one in Setup to limit layers to the township.</p>}
+                        : <p className="text-xs text-white/60">No township boundary set, so every feature is imported. Set one in Setup to clip layers.</p>}
                 </div>
             )}
 
@@ -426,8 +423,7 @@ export function ArcGisSourcePanel({ layer, onUpdated }: { layer: MapLayer; onUpd
                     <Select label="Auto-sync" value={sync} options={SYNC_OPTIONS} disabled={syncSaving || !!progress}
                         onChange={e => changeSync(e.target.value as ArcGisSync)} aria-describedby={id('sync-help')} />
                     <p id={id('sync-help')} className="mt-1 text-xs text-white/60">
-                        Auto-sync needs a public service. For secured services, use Refresh from ArcGIS.
-                        Large changes are held for review instead of applied.
+                        Public services only; refresh secured ones by hand. Large changes are held for review.
                     </p>
                     {syncError && <p role="alert" className="mt-1 text-xs text-red-300">{syncError}</p>}
                 </div>
@@ -447,7 +443,7 @@ export function ArcGisSourcePanel({ layer, onUpdated }: { layer: MapLayer; onUpd
                 <div className="pt-2">
                     <Input label="Sign-in token for this refresh" type="password" autoComplete="off" spellCheck={false}
                         value={token} onChange={e => setToken(e.target.value)} maxLength={4096} />
-                    <p className="mt-1 text-xs text-white/60">Used for this refresh only and never saved.</p>
+                    <p className="mt-1 text-xs text-white/60">Used once, never saved.</p>
                 </div>
             </details>
             {progress && <p role="status" className="text-sm text-sky-200">{progress}</p>}

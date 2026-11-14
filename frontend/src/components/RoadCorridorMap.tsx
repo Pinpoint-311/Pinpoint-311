@@ -504,8 +504,7 @@ export default function RoadCorridorMap({
                     </div>
 
                     <p className="text-[11px] text-white/40 leading-relaxed">
-                        Trim a stretch when the road data splits it somewhere other than where
-                        responsibility changes.
+                        Trim where road data splits differently from responsibility.
                     </p>
                 </div>
             )}
@@ -530,16 +529,14 @@ export default function RoadCorridorMap({
                     aria-describedby="corridor-width-hint"
                 />
                 <p id="corridor-width-hint" className="text-[11px] text-white/40 mt-1.5 leading-relaxed">
-                    A report within this distance of the centerline is treated as being on the road.
-                    Narrow it where roads run close together; widen it where shoulders are broad.
+                    Distance from the centerline. Narrow where roads run close; widen for broad shoulders.
                 </p>
             </div>
 
             {excludedCount > 0 && (
                 <p className="flex items-start gap-2 text-[11px] text-white/45 leading-relaxed">
                     <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-white/30" aria-hidden="true" />
-                    {excludedCount} stretch{excludedCount === 1 ? '' : 'es'} switched off. Your changes are saved
-                    by road name, so they carry over when road data is updated.
+                    {excludedCount} stretch{excludedCount === 1 ? '' : 'es'} switched off. Saved by road name, so they survive road data updates.
                 </p>
             )}
         </div>

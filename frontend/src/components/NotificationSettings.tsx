@@ -87,7 +87,7 @@ export default function NotificationSettings({ isOpen, onClose, userName }: Noti
      * previously carried by opacity alone (WCAG 1.4.1) and by nothing at all in
      * the accessibility tree, so it is spelled out here once and handed to each
      * switch as its reason. */
-    const smsDisabledReason = phone.trim() ? undefined : 'Add a phone number above to enable SMS alerts';
+    const smsDisabledReason = phone.trim() ? undefined : 'Add a phone number above first';
 
     /* Was a hand-rolled backdrop + panel with no dialog role, no name, no focus
      * trap, no Escape and no focus restore — the same gap its sibling
@@ -129,14 +129,14 @@ export default function NotificationSettings({ isOpen, onClose, userName }: Noti
                                 <ToggleRow
                                     channel="Email"
                                     label="New Requests"
-                                    description="Get notified when new requests are submitted"
+                                    description="When a request is submitted"
                                     enabled={prefs.email_new_requests}
                                     onChange={() => togglePref('email_new_requests')}
                                 />
                                 <ToggleRow
                                     channel="Email"
                                     label="Status Changes"
-                                    description="Get notified when request status changes"
+                                    description="When a request's status changes"
                                     enabled={prefs.email_status_changes}
                                     onChange={() => togglePref('email_status_changes')}
                                 />
@@ -151,7 +151,7 @@ export default function NotificationSettings({ isOpen, onClose, userName }: Noti
                                     <ToggleRow
                                         channel="Email"
                                         label="Assigned Only"
-                                        description="Only notify for requests assigned to me"
+                                        description="Only requests assigned to me"
                                         enabled={prefs.email_assigned_only}
                                         onChange={() => togglePref('email_assigned_only')}
                                     />

@@ -99,7 +99,7 @@ export default function ClientErrorPanel() {
                 <div>
                     <h3 className="font-semibold text-white">Browser errors</h3>
                     <p className="text-white/50 text-xs mt-0.5">
-                        Crashes staff and residents have hit. Identical ones are grouped.
+                        Crashes staff and residents hit, grouped.
                     </p>
                 </div>
                 <button
@@ -122,7 +122,7 @@ export default function ClientErrorPanel() {
                     <p className="text-sm text-white/40">Loading…</p>
                 ) : errors.length === 0 ? (
                     <p className="text-sm text-white/45">
-                        Nothing reported. Browser crashes will appear here automatically.
+                        Nothing reported.
                     </p>
                 ) : (
                     <div className="space-y-2">

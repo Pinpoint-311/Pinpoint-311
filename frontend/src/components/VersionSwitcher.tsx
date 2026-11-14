@@ -169,12 +169,11 @@ export function UpdaterTokens({ readOnly, onChange }: { readOnly?: boolean; onCh
     return (
         <div className="space-y-3 text-sm">
             <p className="text-xs text-white/60">
-                The updater is a program on the server. It uses one of these tokens to connect to this instance.
-                Pinpoint keeps only a fingerprint of each token, not the token itself. See <a className="underline text-indigo-300" href={CONNECT_DOCS_URL} target="_blank" rel="noopener noreferrer">how to connect the updater<span className="sr-only"> (opens in a new tab)</span></a>.
+                The server-side updater connects with one of these tokens. Only a fingerprint is stored. See <a className="underline text-indigo-300" href={CONNECT_DOCS_URL} target="_blank" rel="noopener noreferrer">how to connect the updater<span className="sr-only"> (opens in a new tab)</span></a>.
             </p>
             {created?.token && (
                 <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 p-3 space-y-2">
-                    <p className="text-xs text-amber-100">Copy this token now. It will not be shown again. Put it in the instance&apos;s <code>token_file</code> (mode 0600) on the server.</p>
+                    <p className="text-xs text-amber-100">Copy this now; it won&apos;t be shown again. Put it in the instance&apos;s <code>token_file</code> (mode 0600) on the server.</p>
                     <code className="block font-mono text-xs break-all bg-black/30 rounded p-2 text-white" data-testid="new-updater-token">{created.token}</code>
                 </div>
             )}
@@ -422,7 +421,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
 
             {managed ? (
                 <p role="note" className="text-xs text-white/70 bg-white/5 border border-white/10 rounded-lg p-3">
-                    Upgrades for this town come from your state&apos;s hosting platform, so this panel is read-only.
+                    Read-only. Upgrades come from your state&apos;s hosting platform.
                 </p>
             ) : loaded && !connected ? (
                 <section aria-labelledby={`${ids}-none`} className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 space-y-3">
@@ -430,8 +429,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                         <Terminal className="w-4 h-4" aria-hidden="true" /> No updater connected
                     </h3>
                     <p className="text-xs text-white/75">
-                        Upgrades run on the server, by the Pinpoint updater, never from this web app. Install it,
-                        create a token below, and register this instance. <a className="underline text-indigo-200" href={INSTALL_DOCS_URL} target="_blank" rel="noopener noreferrer">Install the updater<ExternalLink className="inline w-3 h-3 ml-0.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>
+                        Upgrades run on the server via the Pinpoint updater. Install it, create a token below, and register this instance. <a className="underline text-indigo-200" href={INSTALL_DOCS_URL} target="_blank" rel="noopener noreferrer">Install the updater<ExternalLink className="inline w-3 h-3 ml-0.5" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span></a>
                     </p>
                     <CommandLineSteps />
                 </section>
@@ -453,7 +451,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                                         Mark failed
                                     </button>
                                     <span className="text-xs text-white/50">
-                                        Only if the updater has stopped{active.last_report_at ? ` (last report ${when(active.last_report_at)})` : ''}. This doesn’t stop anything on the server. If the updater reports back later, that report is ignored. A run that stops reporting fails on its own after its time limit.
+                                        Only if the updater has stopped{active.last_report_at ? ` (last report ${when(active.last_report_at)})` : ''}. Doesn’t stop anything on the server; later reports are ignored. Silent runs fail on their own after the time limit.
                                     </span>
                                 </div>
                             )}
@@ -541,7 +539,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                             <h3 id={`${ids}-form`} className="font-semibold">{form.action === 'upgrade' ? `Request upgrade to ${form.tag}` : 'Request rollback to the previous release'}</h3>
                             <p className="text-xs text-white/65">
                                 {twoPerson ? 'A different admin must approve this before it runs. ' : ''}
-                                Every admin is emailed. The updater takes a verified backup first and rolls back automatically if the new version is unhealthy.
+                                All admins are emailed. A verified backup is taken first, with automatic rollback if the new version is unhealthy.
                             </p>
                             <div>
                                 <label htmlFor={reasonId} className="block text-xs text-white/70 mb-1">Reason (required)</label>
@@ -561,8 +559,8 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                                         <label htmlFor={destructiveId} className="text-xs font-medium">Allow a destructive migration</label>
                                     </div>
                                     <p className="text-xs text-red-200/90">
-                                        Leave this off unless a previous attempt stopped “on hold: destructive migration”. A destructive
-                                        migration drops or rewrites data and cannot be rolled back without restoring the backup.
+                                        Only if a previous attempt stopped “on hold: destructive migration”. It drops or rewrites data;
+                                        undoing it means restoring the backup.
                                         {formRelease?.min_db_revision ? ` This release needs database version ${formRelease.min_db_revision} or later.` : ''}
                                     </p>
                                 </div>
@@ -609,7 +607,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                     <label className="flex !items-start gap-2 text-xs text-white/70">
                         <Checkbox checked={twoPerson} disabled={busy !== null}
                             onChange={e => toggleTwoPerson(e.target.checked)} size="sm" />
-                        <span>Require a second admin to approve upgrades and rollbacks (recommended). Restarts need one admin. Changes to this setting are audited.</span>
+                        <span>Require a second admin to approve upgrades and rollbacks (recommended). Restarts need one. Changes are audited.</span>
                     </label>
                 </>
             ) : null}

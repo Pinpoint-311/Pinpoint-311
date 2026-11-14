@@ -74,7 +74,7 @@ describe('OperationsPanel restarts', () => {
     it('explains the host command when no updater is connected', async () => {
         updater = { ...updater, connected: false };
         mount();
-        expect(await screen.findByText(/none is connected/)).toBeTruthy();
+        expect(await screen.findByText(/No host updater is connected/)).toBeTruthy();
         expect(screen.queryByRole('button', { name: /request restart/i })).toBeNull();
     });
 });

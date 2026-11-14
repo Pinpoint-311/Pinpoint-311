@@ -124,8 +124,7 @@ function RestartRequests() {
     if (updater && !updater.connected) {
         return (
             <p role="note" className="mb-3 text-sm text-amber-200/90 bg-amber-500/10 border border-amber-400/30 rounded-lg p-3">
-                Container restarts run through the host updater, and none is connected. Connect it in
-                Version Control, or restart on the server: docker compose -p &lt;project&gt; restart backend worker frontend
+                No host updater is connected. Connect one in Version Control, or restart on the server: docker compose -p &lt;project&gt; restart backend worker frontend
             </p>
         );
     }
@@ -144,7 +143,7 @@ function RestartRequests() {
                     Request restart
                 </button>
             </div>
-            <p className="text-xs text-gray-400">Restarts this instance’s app services (backend, background jobs and website). The database, the cache and the shared proxy are not restarted.</p>
+            <p className="text-xs text-gray-400">Restarts the backend, background jobs and website. Not the database, cache or proxy.</p>
             {latest && (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300" data-testid="restart-request-status">
                     <span>Restart #{latest.id} by {latest.requested_by}</span>
@@ -241,8 +240,8 @@ export default function OperationsPanel() {
             disabled={mutingCheck !== null}
             aria-label={isMuted ? `Unmute ${label}` : `Mute alerts for ${label}`}
             title={isMuted
-                ? 'Start emailing administrators about this again'
-                : 'Stop emailing administrators about this for a week. The status stays as it is.'}
+                ? 'Resume emailing admins about this'
+                : 'Stop emailing admins about this for a week. The status still shows.'}
             className="shrink-0 px-2.5 py-1 text-xs rounded-md border border-slate-600/60 text-gray-300 hover:text-white hover:border-slate-400/60 disabled:opacity-50 disabled:cursor-not-allowed"
         >
             {mutingCheck === id
@@ -479,7 +478,7 @@ export default function OperationsPanel() {
                         Container resources
                     </h3>
                     <p className="text-gray-400 text-xs mb-4">
-                        Measured against this container's own limits, not the server's total.
+                        Against this container's limits, not the server's.
                     </p>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         {['memory', 'disk', 'cpu'].map(key => {
@@ -556,7 +555,7 @@ export default function OperationsPanel() {
                             <AlertTriangle className="w-5 h-5" aria-hidden="true" />
                             Needs attention {proactive.overall_status === 'critical' ? '— act now' : 'soon'}
                         </h3>
-                        <p className="text-gray-400 text-xs mb-3">Leading indicators — resolving these prevents an outage. Admins are emailed when a check crosses a threshold.</p>
+                        <p className="text-gray-400 text-xs mb-3">Fix these to prevent an outage. Admins are emailed when a check crosses a threshold.</p>
                         <div className="space-y-2">
                             {proactive.checks
                                 .filter(c => c.status === 'warning' || c.status === 'critical')
@@ -735,7 +734,7 @@ export default function OperationsPanel() {
                         Service providers
                     </h3>
                     <p className="text-white/55 text-xs mb-4">
-                        Checked automatically once a day. Set up and changed under Setup &amp; Integration.
+                        Checked daily. Change them under Setup &amp; Integration.
                     </p>
                     <div className="flex flex-wrap items-center gap-2.5">
                         {connectorRollup.working > 0 && (

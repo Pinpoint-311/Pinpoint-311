@@ -548,7 +548,7 @@ export default function ResidentPortal() {
             announce(
                 info.status === 'member' ? `This falls within ${name}. Choose the problem.`
                     : info.status === 'non_member' ? `${name} isn't part of this service. Its contact details are shown.`
-                        : 'That spot is outside the area this service covers.',
+                        : 'That spot is outside the service area.',
             );
             return { info, list };
         } catch {
@@ -689,7 +689,7 @@ export default function ResidentPortal() {
         if (found.info.key === before && stillHere) return;
         const name = found.info.place?.name;
         setMovedNotice(found.info.status === 'outside'
-            ? 'That spot is outside the area this service covers. Choose a spot inside the outline.'
+            ? 'That spot is outside the service area. Choose one inside the outline.'
             : `That spot is in ${name}. Choose the problem again for this spot.`);
         endVisit('back');
         setSelectedService(null);
@@ -1132,8 +1132,7 @@ export default function ResidentPortal() {
                                     <div>
                                         <h3 className="text-blue-300 font-semibold mb-1">Quick Reminder</h3>
                                         <p className="text-white/70 text-sm leading-relaxed">
-                                            This portal is for <strong className="text-white">non-emergency requests</strong> like
-                                            potholes, streetlights, trash pickup, and general municipal services.
+                                            For <strong className="text-white">non-emergency requests</strong> like potholes, streetlights and trash pickup.
                                         </p>
                                     </div>
                                 </div>
@@ -1155,7 +1154,7 @@ export default function ResidentPortal() {
                                     onChange={(e) => setDisclaimerChecked(e.target.checked)}
                                 />
                                 <span className="text-white/80 text-sm leading-relaxed group-hover:text-white transition-colors">
-                                    I'll use this portal for non-emergency requests and call 911 for emergencies.
+                                    I'll use this for non-emergencies and call 911 for emergencies.
                                 </span>
                             </label>
 
@@ -1234,8 +1233,8 @@ export default function ResidentPortal() {
                                         className="text-lg text-white/60 max-w-xl mx-auto"
                                     >
                                         {locationFirst
-                                            ? "Report issues, request services, and help make our community better. Start with where the problem is."
-                                            : "Report issues, request services, and help make our community better. Select a category below to get started."}
+                                            ? "Report a problem or request a service. Start with where it is."
+                                            : "Report a problem or request a service. Choose a category below."}
                                     </motion.p>
 
                                     {/* Search. Location first, there is nothing to search until a
@@ -1321,7 +1320,7 @@ export default function ResidentPortal() {
                                                         Where is the problem?
                                                     </h2>
                                                     <p className="text-sm text-white/60 mt-0.5">
-                                                        Search for an address, use your location, or tap the map.
+                                                        Search, use your location, or tap the map.
                                                     </p>
                                                 </div>
                                             </div>
@@ -1368,7 +1367,7 @@ export default function ResidentPortal() {
                                                 )}
                                                 {spotInfo.status === 'outside' && (
                                                     <div role="status" className="p-4 rounded-xl bg-red-500/20 border border-red-500/30 text-red-200">
-                                                        That spot is outside the area this service covers. Choose a spot inside the outline.
+                                                        That spot is outside the service area. Choose one inside the outline.
                                                     </div>
                                                 )}
                                             </div>
@@ -1413,7 +1412,7 @@ export default function ResidentPortal() {
                                                 </div>
                                             ) : (
                                                 <p className="text-center text-white/60 max-w-3xl mx-auto">
-                                                    Nothing at this spot can be reported here. Use the contact details above.
+                                                    This spot can't be reported here. Use the contacts above.
                                                 </p>
                                             )
                                         )}
@@ -1722,7 +1721,7 @@ export default function ResidentPortal() {
                                                         />
                                                         <div className="p-4 rounded-xl bg-white/5 border border-white/10 text-center text-white/40">
                                                             <MapPin className="w-8 h-8 mx-auto mb-2 opacity-50" />
-                                                            <p className="text-sm">The interactive map needs a map provider to be configured</p>
+                                                            <p className="text-sm">Map isn't set up</p>
                                                         </div>
                                                     </>
                                                 )}
@@ -1883,10 +1882,8 @@ export default function ResidentPortal() {
                                                     <div className="min-w-0">
                                                         <p className="text-sm font-medium text-white">This report won't be shown publicly</p>
                                                         <p className="text-xs text-white/55 mt-1 leading-relaxed">
-                                                            Reports in this category don't appear on the public map or list. Town staff
-                                                            see your report and handle it as usual, and you can follow it with your
-                                                            tracking link. Anyone you share that link with can also view it. Like other
-                                                            municipal records, it can be released in response to a public records request.
+                                                            Not on the public map or list. Staff handle it as usual, and anyone with your
+                                                            tracking link can view it. It can still be released under a public records request.
                                                         </p>
                                                     </div>
                                                 </div>
@@ -1907,19 +1904,15 @@ export default function ResidentPortal() {
                                                         } />
                                                     <span className="min-w-0">
                                                         <span className="block text-sm font-medium text-white">
-                                                            Hide this report from the public map and feed
+                                                            Hide from the public map and feed
                                                         </span>
                                                         <span className="block text-xs text-white/50 mt-1 leading-relaxed">
                                                             {formData.is_public === false ? (
-                                                                <>Your report won&apos;t appear on the public map, feed, or open
-                                                                    data feeds. <strong className="text-white/70">Anyone you send
-                                                                        your tracking link to can still view it.</strong> Town staff
-                                                                    always see it and will work it normally, and it still counts in
-                                                                    anonymized statistics.</>
+                                                                <>Not on the public map, feed or open data.{' '}
+                                                                    <strong className="text-white/70">Anyone with your tracking link can still view it.</strong>{' '}
+                                                                    Staff still see and work it, and it counts in anonymized statistics.</>
                                                             ) : (
-                                                                <>Leave this unchecked to share your report with neighbors on the
-                                                                    public map and feed. Your name and contact details are never
-                                                                    shown either way.</>
+                                                                <>Your name and contact details are never shown publicly.</>
                                                             )}
                                                         </span>
                                                     </span>
@@ -2069,8 +2062,8 @@ export default function ResidentPortal() {
                                     headingRef={stepHeadingRef.success}
                                     title="Request submitted"
                                     message={locationFirst && submittedHandler
-                                        ? `${submittedHandler} has your report. Thank you; staff will review it.`
-                                        : "Thank you. We've received your request and staff will review it."}
+                                        ? `${submittedHandler} has your report.`
+                                        : "Thanks. Staff will review your request."}
                                     requestId={submittedId}
                                 >
                                     {/* The one moment the resident can be told, and the
@@ -2089,10 +2082,9 @@ export default function ResidentPortal() {
                                                     : `${submittedPhotosHeld} of your photos are waiting to be checked`}
                                             </p>
                                             <p className="text-xs text-amber-200/70 mt-1">
-                                                We couldn&apos;t blur faces and license plates automatically, so
-                                                {submittedPhotosHeld === 1 ? ' it isn\'t ' : ' they aren\'t '}
-                                                on the public tracker yet. Your report is filed. Staff will review
-                                                {submittedPhotosHeld === 1 ? ' it' : ' them'} and publish or delete
+                                                Faces and plates couldn&apos;t be blurred automatically, so
+                                                {submittedPhotosHeld === 1 ? ' it stays' : ' they stay'} off the public
+                                                tracker until staff publish or delete
                                                 {submittedPhotosHeld === 1 ? ' it' : ' them'}.
                                             </p>
                                         </div>

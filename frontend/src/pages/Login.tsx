@@ -188,7 +188,7 @@ export default function Login() {
                                     <Sparkles className="w-6 h-6 mx-auto mb-2 text-primary-300" aria-hidden="true" />
                                     <p className="text-primary-300 font-semibold text-lg">Welcome to Pinpoint 311</p>
                                     <p className="text-white/50 text-sm mt-2">
-                                        Your system is ready for initial setup. Enter the Admin Console to configure your municipality, maps, AI, and authentication.
+                                        Ready for setup. Open the Admin Console to configure your town.
                                     </p>
                                 </div>
                                 <a
@@ -229,7 +229,7 @@ export default function Login() {
                         {/* Footer */}
                         <div className="mt-8 pt-6 border-t border-white/10 text-center">
                             <p className="text-sm text-white/40">
-                                Authorized users only. Contact an administrator to request access.
+                                Authorized users only. Ask an administrator for access.
                             </p>
                             <Link
                                 to="/"

@@ -91,8 +91,7 @@ export default function RedactionDetectorsPanel() {
                         {state.plate_detector === 'redactor' && <option value="redactor">EgoBlur sidecar (experimental)</option>}
                     </select>
                     <p className="text-white/55 text-[11px]">
-                        Finds plates by their shape, including vanity plates with no numbers. Text recognition
-                        only blurs plates it can read as letters and numbers, and sometimes blurs street signs.
+                        Finds plates by shape, including vanity plates. Text recognition only blurs readable plates, and sometimes street signs.
                     </p>
                 </div>
                 <div className="space-y-1.5">
@@ -114,7 +113,7 @@ export default function RedactionDetectorsPanel() {
                         ))}
                     </select>
                     <p className="text-white/55 text-[11px]">
-                        Used only when your selected provider is down, slow or rejecting its credentials.
+                        Used when your provider is down, slow or rejecting credentials.
                     </p>
                 </div>
             </div>

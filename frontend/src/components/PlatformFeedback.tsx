@@ -152,7 +152,7 @@ const PlatformFeedback: React.FC<Props> = ({ enabled, feedbackEmail, variant = '
                 <span className="w-6 h-6 rounded-full bg-emerald-400/15 flex items-center justify-center shrink-0">
                     <Check className="w-3.5 h-3.5 text-emerald-300" aria-hidden="true" />
                 </span>
-                Thank you for your feedback and for your report!
+                Thanks for your feedback!
             </p>
         );
 
@@ -214,11 +214,11 @@ const PlatformFeedback: React.FC<Props> = ({ enabled, feedbackEmail, variant = '
                     ))}
                 </div>
                 <p className="mt-3 text-[11px] text-white/35">
-                    Anonymous. We store your answer and nothing else — no name, no email, no comment.
+                    Anonymous. Only your answer is stored.
                 </p>
                 {failed && (
                     <p className="mt-2 text-xs text-amber-300/80" role="status">
-                        That did not go through. No harm done.
+                        That didn't go through.
                     </p>
                 )}
             </div>
@@ -248,11 +248,11 @@ const PlatformFeedback: React.FC<Props> = ({ enabled, feedbackEmail, variant = '
                 ))}
             </div>
             <p className="text-[11px] text-white/30 text-center">
-                Anonymous. We store your answer and nothing else — no name, no email, no comment.
+                Anonymous. Only your answer is stored.
             </p>
             {failed && (
                 <p className="text-xs text-amber-300/80" role="status">
-                    That did not go through. No harm done.
+                    That didn't go through.
                 </p>
             )}
         </div>

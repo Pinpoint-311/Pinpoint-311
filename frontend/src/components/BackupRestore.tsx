@@ -57,13 +57,13 @@ export default function BackupRestore({ name, createdAt }: { name: string; creat
                             <div className="flex items-start gap-3 rounded-xl border border-red-400/30 bg-red-500/10 p-3 text-red-100">
                                 <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0 text-red-300" aria-hidden="true" />
                                 <p>
-                                    This replaces the entire database with the backup from <strong>{when}</strong>.
-                                    Reports, comments, users and settings changed since then will be gone.
+                                    Replaces the entire database with the backup from <strong>{when}</strong>.
+                                    Reports, comments, users and settings changed since then will be lost.
                                 </p>
                             </div>
                             <ul className="list-disc pl-5 space-y-1 text-white/70">
-                                <li>A snapshot of the current database is saved on the server first. If it can't be saved, nothing is restored.</li>
-                                <li>Uploaded photos aren't part of database backups and stay as they are.</li>
+                                <li>The current database is snapshotted first. If that fails, nothing is restored.</li>
+                                <li>Uploaded photos aren't in backups and stay as they are.</li>
                                 <li>Restart the backend and worker afterwards.</li>
                             </ul>
                             <div>

@@ -254,8 +254,8 @@ export function MappingPanel({ integration, platform, onSaved }: {
                         {canLookup
                             ? (fetchedAt
                                 ? `Last read ${new Date(fetchedAt).toLocaleString()}. Pickers below offer these values.`
-                                : `Read ${name}’s codes so you can pick them instead of typing.`)
-                            : `${name} does not publish its codes, so type the values your vendor gave you.`}
+                                : `Read ${name}’s codes to pick from.`)
+                            : `${name} doesn’t publish its codes. Type your vendor’s values.`}
                     </p>
                 </div>
                 {canLookup && (
@@ -327,7 +327,7 @@ export function MappingPanel({ integration, platform, onSaved }: {
                 ) : (
                     <p className="text-white/60 text-xs mt-0.5">
                         {isOpen311
-                            ? `Open311 has no way to send a status change back. Status flows one way, from ${name} to Pinpoint.`
+                            ? `Open311 can’t send status back. It flows one way, from ${name} to Pinpoint.`
                             : `${name} does not take status changes from Pinpoint.`}
                     </p>
                 )}
@@ -471,7 +471,7 @@ export function MappingPanel({ integration, platform, onSaved }: {
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <p id={`import-${integration.id}`} className="text-white text-sm">Import reports filed in {name}</p>
-                            <p className="text-white/60 text-xs">Records created there become Pinpoint requests, filed under the mapped category.</p>
+                            <p className="text-white/60 text-xs">Filed as Pinpoint requests under the mapped category.</p>
                         </div>
                         <Switch on={importNew} onChange={() => setImportNew(v => !v)}
                             label={`Import reports filed in ${name}`} aria-describedby={`import-${integration.id}`} />

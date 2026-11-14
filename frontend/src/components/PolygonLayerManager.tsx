@@ -142,8 +142,7 @@ export function PolygonLayerUploadForm({ onCancel, onCreated, onBusyChange }: Up
     return (
         <form onSubmit={submit} className="space-y-4">
             <p className="text-sm text-white/60">
-                Tax parcels, zoning, wards or any other polygons. Each new report records which
-                polygon it falls in, and staff see that on the report and the work order.
+                Parcels, zoning, wards or other polygons. Each new report records the one it falls in, shown to staff.
             </p>
             <Input label="Layer name" placeholder="e.g., Tax Parcels" value={name}
                 onChange={e => setName(e.target.value)} required maxLength={100} />
@@ -161,8 +160,7 @@ export function PolygonLayerUploadForm({ onCancel, onCreated, onBusyChange }: Up
                 <p className="text-xs text-white/40 mt-1">
                     A FeatureCollection of Polygon / MultiPolygon features in WGS 84 (EPSG:4326)
                     {limits ? `, ${limitText(limits, 'polygons')}` : ''}. Only
-                    features inside the township are kept. Next you choose which field identifies a
-                    polygon and what staff may see; nothing is shown until then.
+                    features inside the township are kept. Next, pick the ID field and what staff see; nothing shows until then.
                 </p>
             </div>
             {progress && <p role="status" className="text-sm text-sky-300">{progress}</p>}
@@ -411,7 +409,7 @@ export function ContextLayerSettingsModal({ layer, isOpen, onClose, onSaved }: S
                         <span className="text-xs font-medium text-white/70 whitespace-nowrap">{staff.length} of {fields.length} selected</span>
                     )}>
                     <p className="-mt-2 text-xs text-white/70">
-                        Only these fields are copied onto reports. The rest are used for matching and never shown.
+                        Only these are copied onto reports. The rest are never shown.
                     </p>
                     {fields.length === 0 ? (
                         <p className="text-sm text-white/60">The file has no fields.</p>
@@ -558,7 +556,7 @@ export function ContextLayerSettingsModal({ layer, isOpen, onClose, onSaved }: S
                                 Record on existing reports
                             </Button>
                             <span id={id('backfill-help')} className="text-xs text-white/70">
-                                Attach this layer to reports filed before it was added.
+                                For reports filed before this layer.
                             </span>
                         </div>
                     )}

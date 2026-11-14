@@ -422,8 +422,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                         <div className="p-4 rounded-xl bg-white/5 border border-white/10" role="note">
                             <p className="text-sm font-medium text-white mb-1">Set by your hosting team</p>
                             <p className="text-sm text-white/70">
-                                This site is hosted for your town, so its address is managed there. To use your
-                                own domain{domainState.domain ? <> (currently <code className="text-primary-300">{domainState.domain}</code>)</> : null},
+                                The address is managed by your host. To use your own domain{domainState.domain ? <> (currently <code className="text-primary-300">{domainState.domain}</code>)</> : null},
                                 contact your hosting team.
                             </p>
                         </div>
@@ -514,7 +513,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                         <div>
                             <h2 id="branding-social-heading" className="text-lg font-semibold text-white">Social Links</h2>
-                            <p id="branding-social-intro" className="text-sm text-white/50">Add links to display in the resident portal footer</p>
+                            <p id="branding-social-intro" className="text-sm text-white/50">Links in the resident portal footer</p>
                         </div>
                         <Button
                             size="sm"
@@ -583,7 +582,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                             <div className="text-center py-8 text-white/50">
                                 <Globe className="w-8 h-8 mx-auto mb-2" aria-hidden="true" />
                                 <p className="text-sm">No social links configured</p>
-                                <p className="text-sm mt-1">Select Add Link to add your social media profiles.</p>
+                                <p className="text-sm mt-1">Add your social media profiles.</p>
                             </div>
                         )}
                     </div>
@@ -595,7 +594,7 @@ export function BrandingSettings({ form, setForm, onSave, isLoading, setIsLoadin
                 <section aria-labelledby="branding-legal-heading" aria-describedby="branding-legal-intro">
                     <div className="mb-4">
                         <h2 id="branding-legal-heading" className="text-lg font-semibold text-white">Legal Documents</h2>
-                        <p id="branding-legal-intro" className="text-sm text-white/50">Customize your Privacy Policy, Terms of Service, and Accessibility Statement</p>
+                        <p id="branding-legal-intro" className="text-sm text-white/50">Privacy Policy, Terms of Service and Accessibility Statement</p>
                     </div>
 
                     <div className="space-y-6">

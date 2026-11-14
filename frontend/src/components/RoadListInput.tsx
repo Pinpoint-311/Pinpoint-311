@@ -373,14 +373,13 @@ export default function RoadListInput({
 
             {dataAvailable === false && (
                 <p className="text-xs text-amber-300/80">
-                    Road data hasn&apos;t been loaded for this town yet, so names can&apos;t be
-                    checked. They&apos;ll work once it loads, but spelling isn&apos;t checked.
+                    Road data isn&apos;t loaded yet, so spelling can&apos;t be checked.
                 </p>
             )}
             {roads.some(isUnverified) && (
                 <p className="text-xs text-amber-300/80">
                     Roads marked <AlertTriangle className="w-3 h-3 inline -mt-0.5" aria-hidden="true" /> aren&apos;t
-                    in this town&apos;s road data. A rule for a road that doesn&apos;t match anything never applies.
+                    in this town&apos;s road data. Unmatched roads never apply.
                 </p>
             )}
         </div>

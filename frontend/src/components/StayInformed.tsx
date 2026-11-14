@@ -254,8 +254,7 @@ function RegisterPanel({ url, embedUrl, startEmbedded, onShowForm, onDone }: {
                     className="w-full h-[65vh] min-h-[380px] rounded-xl border border-white/10 bg-white"
                 />
                 <p className="text-[11px] text-white/35 leading-relaxed">
-                    This form is hosted by Microsoft Forms. Opening it loaded it from Microsoft, and
-                    your answers go to them when you press Submit there.
+                    Hosted by Microsoft Forms. Your answers go to Microsoft when you submit.
                 </p>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                     <a
@@ -286,8 +285,7 @@ function RegisterPanel({ url, embedUrl, startEmbedded, onShowForm, onDone }: {
     return (
         <div className="space-y-5">
             <p className="text-white/65 text-sm leading-relaxed">
-                Pinpoint 311 is self-hosted, so we can only reach you about security fixes and
-                releases if you register. It takes two minutes: who to contact, and where this runs.
+                Self-hosted installs only hear about security fixes and releases if they register. Two minutes: a contact and where this runs.
             </p>
             {linkOut ? (
                 <a
@@ -311,8 +309,8 @@ function RegisterPanel({ url, embedUrl, startEmbedded, onShowForm, onDone }: {
             )}
             <p className="text-center text-[11px] text-white/35">
                 {linkOut
-                    ? 'Opens in a new tab. The form is hosted by Microsoft Forms.'
-                    : 'The form is hosted by Microsoft Forms, and opens here. Nothing reaches them until you open it.'}
+                    ? 'Opens in a new tab, on Microsoft Forms.'
+                    : 'Hosted by Microsoft Forms. Nothing reaches them until you open it.'}
             </p>
             <div className="flex flex-col gap-3 pt-1">
                 <button
@@ -395,7 +393,7 @@ function StayInformedForm({ onDone, onDirtyChange, onStatus }: {
                 </div>
                 <p className="text-white/80 mt-4">Thank you — we have your details.</p>
                 <p className="text-white/45 text-sm mt-1.5">
-                    We'll contact you only about security advisories and notable releases.
+                    Only for security advisories and notable releases.
                 </p>
                 <Button className="mt-6" onClick={() => onDone('submitted')}>Close</Button>
             </div>
@@ -407,8 +405,7 @@ function StayInformedForm({ onDone, onDirtyChange, onStatus }: {
             <div className="text-center py-6">
                 <p className="text-white/80">We couldn't reach pinpoint311.org from this browser.</p>
                 <p className="text-white/45 text-sm mt-1.5 max-w-sm mx-auto">
-                    Municipal networks often block outbound traffic. The same form is on our website if
-                    you'd like to use it from another device.
+                    Your network may block it. The same form is on our website.
                 </p>
                 <a
                     href={REGISTRATION_FORM_URL}
@@ -436,12 +433,10 @@ function StayInformedForm({ onDone, onDirtyChange, onStatus }: {
         <form onSubmit={submit} className="space-y-5">
             <div className="space-y-3">
                 <p className="text-white/65 text-sm leading-relaxed">
-                    Pinpoint 311 is self-hosted, so we can only reach you about security fixes and
-                    important updates if you share a contact. We'll send security advisories and release
-                    notes, and we're glad to help where we can.
+                    Self-hosted, so we can only reach you about security fixes and updates if you share a contact.
                 </p>
                 <p className="text-white/40 text-xs leading-relaxed">
-                    This is optional. Only what you enter below is sent.
+                    Optional. Only what you enter is sent.
                 </p>
             </div>
 
@@ -783,7 +778,7 @@ export function StayInformedHost({ ready, prefill }: { ready: boolean; prefill?:
                             aria-modal="true"
                             aria-label={hasOperatorForm
                                 ? 'Register your deployment'
-                                : 'Stay informed about security updates and new features'}
+                                : 'Stay informed about security and releases'}
                             className={`setup-panel w-full my-auto p-7 sm:p-8 ${framing ? 'max-w-3xl' : 'max-w-xl'}`}
                         >
                             <button
@@ -804,7 +799,7 @@ export function StayInformedHost({ ready, prefill }: { ready: boolean; prefill?:
                                 <h2 className="font-bold text-lg text-white leading-tight">
                                     {hasOperatorForm
                                         ? 'Register your deployment'
-                                        : 'Stay informed about security updates and new features'}
+                                        : 'Stay informed about security and releases'}
                                 </h2>
                             </div>
 
@@ -817,8 +812,7 @@ export function StayInformedHost({ ready, prefill }: { ready: boolean; prefill?:
                                     data-testid="discard-warning"
                                 >
                                     <span>
-                                        Your entries will be discarded. Press Escape or click outside
-                                        again to close.
+                                        Your entries will be discarded. Press Escape or click outside again to close.
                                     </span>
                                 </div>
                             )}

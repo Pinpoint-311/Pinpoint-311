@@ -36,7 +36,7 @@ function agoLabel(epochSeconds?: number | null): string {
 import type { Capability } from '../services/api';
 
 const CAPS: { key: Capability; title: string; blurb: string; icon: typeof Sparkles }[] = [
-    { key: 'ai', title: 'AI Provider', blurb: 'Where AI triage and the analytics assistant run. Each town brings its own key.', icon: Sparkles },
+    { key: 'ai', title: 'AI Provider', blurb: 'Runs AI triage and the analytics assistant, on your own key.', icon: Sparkles },
     { key: 'translation', title: 'Translation Provider', blurb: 'Powers end-to-end translation across 100+ languages.', icon: Languages },
     { key: 'identity', title: 'Staff Sign-In (Identity)', blurb: 'The identity provider that authenticates staff and admins.', icon: KeyRound },
     // Maps is a capability like the rest, so switching one works the same way
@@ -47,9 +47,9 @@ const CAPS: { key: Capability; title: string; blurb: string; icon: typeof Sparkl
     // nothing surfaced. Email and text had one hand-written SMTP/Twilio card
     // between them; PII encryption and photo redaction had no UI at all, so
     // face and plate blurring was a shipped feature a town could not turn on.
-    { key: 'email', title: 'Email', blurb: 'Sends confirmations and status updates to residents. SMTP works with the mail server your town already has.', icon: Mail },
+    { key: 'email', title: 'Email', blurb: 'Confirmations and status updates to residents. SMTP works with your existing mail server.', icon: Mail },
     { key: 'sms', title: 'Text Messages', blurb: 'Optional text alerts for residents who give a mobile number.', icon: MessageSquare },
-    { key: 'kms', title: 'PII Encryption (KMS)', blurb: 'The key service that protects the key encrypting resident personal information. Cloud KMS is stronger than the application key.', icon: Lock },
+    { key: 'kms', title: 'PII Encryption (KMS)', blurb: 'Protects the key that encrypts resident personal data. Cloud KMS is stronger than the application key.', icon: Lock },
     { key: 'redaction', title: 'Photo Redaction', blurb: 'Blurs faces and license plates in resident photos before they are stored.', icon: ImageIcon },
     // The capability every card above depends on, and the last to get a check.
     // A credential saved while the store is unreachable stays in the encrypted
@@ -57,7 +57,7 @@ const CAPS: { key: Capability; title: string; blurb: string; icon: typeof Sparkl
     // was invisible from here. No provider to pick: switching stores does not
     // move what is already in the old one, so that belongs to the cloud
     // profile. This says which store is in use and offers the round trip.
-    { key: 'secrets', title: 'Secret Storage', blurb: 'Where every credential on this page is kept. The check writes a throwaway key, reads it back and removes it.', icon: ShieldCheck },
+    { key: 'secrets', title: 'Secret Storage', blurb: 'Where every credential here is kept. The check writes, reads back and removes a test key.', icon: ShieldCheck },
 ];
 
 /* The on/off Switch moved to capabilityUI, alongside the pill, the tile and the
@@ -787,7 +787,7 @@ function CapabilityCard({ cap, title, blurb, icon: Icon, delay, recheckToken, re
                         {configured ? (
                             <span className="block text-[11px] text-white/45 mt-2.5">
                                 {shown === 'unverifiable'
-                                    ? (currentHealth?.last_result || 'Set up. There is no way to test this one from here.')
+                                    ? (currentHealth?.last_result || 'Set up. Can\'t be tested from here.')
                                     : checkedLine}
                             </span>
                         ) : (
@@ -852,8 +852,8 @@ function CapabilityCard({ cap, title, blurb, icon: Icon, delay, recheckToken, re
                                 {(hasAlert(health?.status) || !!effectiveMute) && (
                                     <Action onClick={toggleMute} busy={muting} disabled={muting}
                                         title={effectiveMute
-                                            ? 'Start emailing administrators about this again'
-                                            : 'Stop emailing administrators about this for a week. The card stays as it is.'}>
+                                            ? 'Resume emailing admins about this'
+                                            : 'Stop emailing admins about this for a week. The card still shows.'}>
                                         {effectiveMute ? 'Unmute' : 'Mute alerts'}
                                     </Action>
                                 )}
@@ -993,9 +993,8 @@ function CapabilityCard({ cap, title, blurb, icon: Icon, delay, recheckToken, re
 
                 {cap === 'translation' && (
                     <p className="text-white/55 text-xs leading-relaxed">
-                        Set a spending limit with your provider: quotas and budget alerts in Google
-                        Cloud, or the pricing tier in Azure. Pinpoint also has a built-in safety limit,
-                        far above normal use, for the public pages.
+                        Set a spending limit with your provider (Google Cloud quotas and budget alerts, or the
+                        Azure pricing tier). Public pages also have a built-in limit far above normal use.
                     </p>
                 )}
                 {cap === 'redaction' && <RedactionDetectorsPanel />}
@@ -1144,12 +1143,12 @@ function CapabilityCard({ cap, title, blurb, icon: Icon, delay, recheckToken, re
                                     ? `Live from ${active.name}${fetchedAt ? ` · updated ${agoLabel(fetchedAt)}` : ''}`
                                     : refreshingModels
                                         ? `Checking ${active.name} for its current models…`
-                                        : 'Built-in list. It refreshes from the provider automatically once credentials are saved — or press “Refresh from provider”.'}
+                                        : 'Built-in list. Refreshes from the provider once credentials are saved.'}
                             </p>
                             {isStale && (
                                 <div className="mt-2 rounded-lg bg-amber-500/10 border border-amber-400/30 px-3 py-2 text-[11px] text-amber-200 flex items-start gap-2">
                                     <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                                    The model you’re using ({catalog.current_model}) is no longer offered by {active.name}. Pick a current one above and save.
+                                    {active.name} no longer offers {catalog.current_model}. Pick another above and save.
                                 </div>
                             )}
                         </div>
@@ -1354,7 +1353,7 @@ function PlainSettingCard({ setting, expanded, onToggle, secrets }: {
                             : configured ? 'text-white/45' : 'text-amber-200/85'}`}>
                             {checkLine
                                 ?? (configured
-                                    ? (setting.onTest ? 'Set up, not tested yet. Open to test it.' : 'Set up. Nothing here reports back, so there is nothing to test.')
+                                    ? (setting.onTest ? 'Set up, not tested yet. Open to test it.' : 'Set up. Nothing to test.')
                                     : 'Add its details in Setup Instructions, above.')}
                         </span>
                     </button>
@@ -1616,8 +1615,7 @@ export default function ServiceProviders({ show, statusMap, extras, footer, extr
      * checked yet" and mean "we could not ask". */
     const healthNotice = healthUnavailable ? (
         <div role="alert" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
-            The status of these services could not be read. The badges below show
-            the last known status.
+            Couldn't read service status. Badges show the last known status.
         </div>
     ) : null;
     /* Only what is wrong gets the whole width.
@@ -1768,7 +1766,7 @@ export default function ServiceProviders({ show, statusMap, extras, footer, extr
                                        whether to switch it back on is looking
                                        at the tile. */
                                     <p className="text-[11px] text-emerald-200/60 mt-1.5">
-                                        Its settings are kept. Switch it back on to resume.
+                                        Settings kept. Switch on to resume.
                                     </p>
                                 )}
                                 {/* The way back, on the tile itself. "Go find
@@ -1796,9 +1794,8 @@ export default function ServiceProviders({ show, statusMap, extras, footer, extr
                         ))}
                     </div>
                     <p className="text-[11px] text-white/55 mt-3.5">
-                        Switch one back on and its card returns above. Anything not yet set up also
-                        appears in the{' '}
-                        <strong className="text-white/75">Setup Instructions</strong> guide with its steps.
+                        Switch one on to bring its card back. Steps are in{' '}
+                        <strong className="text-white/75">Setup Instructions</strong>.
                     </p>
                 </div>
             )}

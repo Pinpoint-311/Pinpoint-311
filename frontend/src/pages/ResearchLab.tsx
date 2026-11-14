@@ -127,7 +127,7 @@ export const ResearchLab: React.FC = () => {
     // AI Chat state
     const [showChat, setShowChat] = useState(false);
     const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'assistant'; content: string; error?: boolean }[]>([
-        { role: 'assistant', content: 'I\'m the Research Data Assistant. Ask about data fields, statistical analyses, methodology, or code snippets.' }
+        { role: 'assistant', content: 'Ask about data fields, analyses, methodology or code.' }
     ]);
     const [chatInput, setChatInput] = useState('');
     const [chatLoading, setChatLoading] = useState(false);
@@ -298,7 +298,7 @@ export const ResearchLab: React.FC = () => {
             announce('Code snippet copied to clipboard.');
         } catch {
             setCopyState('failed');
-            announce("Couldn't copy to the clipboard. Select the code and copy it manually.", 'assertive');
+            announce("Couldn't copy. Select the code and copy it manually.", 'assertive');
         }
         copyResetRef.current = window.setTimeout(() => setCopyState(null), 3000);
     };
@@ -368,8 +368,7 @@ export const ResearchLab: React.FC = () => {
                     </div>
                     <h1 className="text-2xl font-bold text-white mb-2">Research Suite Disabled</h1>
                     <p className="text-white/50 mb-6">
-                        The Research Suite is not enabled for this installation.
-                        Contact your administrator to enable it.
+                        Ask your administrator to enable it.
                     </p>
                     <div className="flex justify-center">
                         <Action variant="ghost" onClick={() => navigate(-1)}>
@@ -450,8 +449,7 @@ export const ResearchLab: React.FC = () => {
                         Research Data Export
                     </h2>
                     <p className="text-white/50 max-w-2xl mx-auto">
-                        Export rich, privacy-preserving datasets for operational analysis, equity studies,
-                        infrastructure planning, and data science. All {totalFields} fields are computed at export time from your live data; see Data Sources & Provenance below for how each is produced.
+                        All {totalFields} fields are computed from live data at export time. Sources are listed below.
                     </p>
                 </motion.div>
 
@@ -704,7 +702,7 @@ export const ResearchLab: React.FC = () => {
                                 was the one sentence the user could not reach. */}
                             {user?.role !== 'admin' && (
                                 <p className="text-xs text-white/60 basis-full sm:basis-auto">
-                                    Exact locations are available to administrators only.
+                                    Exact locations: administrators only.
                                 </p>
                             )}
                         </div>
@@ -776,7 +774,7 @@ export const ResearchLab: React.FC = () => {
                     <div className={`${GLASS_CARD} p-6`}>
                         <SectionLabel icon={Download}>Data Export</SectionLabel>
                         <p className="text-white/50 text-sm mb-4">
-                            Download all {totalFields} fields for offline analysis. Exports apply PII redaction, coordinate grid-snapping, and small-cell suppression (census-tract fields are withheld for tracts with fewer than 5 records). Review before external release.
+                            All {totalFields} fields. PII is redacted, coordinates are grid-snapped, and tract fields are withheld for tracts with fewer than 5 records. Review before external release.
                         </p>
                         {/* Single column until there is room for two: at 320px each
                             cell was ~130px and "Export GeoJSON" plus its icon
@@ -873,8 +871,7 @@ export const ResearchLab: React.FC = () => {
                 <div className={`mt-8 p-6 ${GLASS_CARD}`}>
                     <h3 className="text-[11px] uppercase tracking-wider text-white/60 font-semibold mb-1">Data Sources &amp; Provenance</h3>
                     <p className="text-xs text-white/50 mb-3">
-                        How each field is produced. When an external source is unavailable, the affected
-                        fields are left empty rather than estimated.
+                        How each field is produced. Blank when a source is unavailable, never estimated.
                     </p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
                         {[

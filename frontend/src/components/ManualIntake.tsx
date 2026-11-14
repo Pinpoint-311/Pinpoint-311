@@ -43,7 +43,7 @@ const COPY = {
     descPlaceholder: 'Large pothole in the eastbound lane of Main St near the library.',
     phoneLabel: 'Phone number',
     contactToggle: 'Resident details',
-    contactBlurb: 'Needed only for a status update or a callback.',
+    contactBlurb: 'Only for updates or a callback.',
     emailLabel: 'Email',
 };
 
@@ -987,9 +987,8 @@ export default function ManualIntake({
                                     <div className="min-w-0">
                                         <p className="text-sm font-medium text-white">This report won’t be shown publicly</p>
                                         <p className="text-xs text-white/55 mt-1 leading-relaxed">
-                                            Reports in this category stay off the public map and list. Staff work it as
-                                            usual and the tracking link still works. Like other municipal records, it can be
-                                            released in response to a public records request.
+                                            Off the public map and list. Staff work it as usual and the tracking link still
+                                            works. It can still be released under a public records request.
                                         </p>
                                     </div>
                                 </div>
@@ -1163,7 +1162,7 @@ export default function ManualIntake({
                                 aria-invalid={errors.override ? true : undefined}
                                 error={!!errors.override}
                                 title="Log it anyway"
-                                description="Records the report here. Your town still needs to forward it."
+                                description="Logged here only. Your town still needs to forward it."
                                 descriptionId={`${FIELD.override}-hint`}
                             >
                                 {errors.override && (
@@ -1214,7 +1213,7 @@ export default function ManualIntake({
                                     onBlur={lookUpCaller}
                                     error={errors.email}
                                     errorAsAlert={false}
-                                    helperText="If given, they get the same confirmation as an online report."
+                                    helperText="If given, they get the usual confirmation."
                                     placeholder="name@example.com"
                                 />
                                 {callerMatches && (
@@ -1264,7 +1263,7 @@ export default function ManualIntake({
                                 options={languageOptions}
                                 value={language}
                                 onChange={e => setLanguage(e.target.value)}
-                                helperText="Confirmations and updates go out in this language."
+                                helperText="Language for confirmations and updates."
                             />
                         </Disclosure>
 
@@ -1275,8 +1274,8 @@ export default function ManualIntake({
                                 icon={<EyeOff className="w-4 h-4" />}
                                 title="Hide from the public map and feed"
                                 description={<>
-                                    Check only if the {copy.who} asked to keep it unlisted. Staff still see and work it,
-                                    the tracking link still works, and it still counts in anonymized statistics.
+                                    Only if the {copy.who} asked. Staff still work it, the tracking link still works,
+                                    and it counts in anonymized statistics.
                                 </>}
                             />
                         )}

@@ -88,7 +88,7 @@ describe('ArcGisImportForm', () => {
         fireEvent.click(screen.getByRole('radio', { name: /hydrants/i }));
         const type = screen.getByRole('group', { name: /layer type/i });
         expect(within(type).getByRole('button', { name: /points/i }).getAttribute('aria-pressed')).toBe('true');
-        expect(screen.getByText(/no township boundary is set/i)).toBeTruthy();
+        expect(screen.getByText(/no township boundary set/i)).toBeTruthy();
     });
 
     it('a secured service opens the sign-in field, and the token goes with the next check', async () => {
@@ -159,7 +159,7 @@ describe('ArcGisSourcePanel', () => {
         expect(screen.getByText(/last synced .*2026 · 14,000 features/i)).toBeTruthy();
         expect(screen.getByText('Up to date')).toBeTruthy();
         expect((screen.getByLabelText(/auto-sync/i) as HTMLSelectElement).value).toBe('off');
-        expect(screen.getByText(/auto-sync needs a public service/i)).toBeTruthy();
+        expect(screen.getByText(/public services only/i)).toBeTruthy();
         expect(arcgisSourceLabel(imported as never)).toMatch(/^From ArcGIS · last synced /);
         expect(arcgisSourceLabel({ source_url: null } as never)).toBeNull();
     });

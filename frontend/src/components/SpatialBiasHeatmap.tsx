@@ -618,7 +618,7 @@ export default function SpatialBiasHeatmap({
                     </button>
                 </div>
                 <p className="text-xs text-white/40 mb-4">
-                    Compare report density vs identified reporters to detect over-reporting bias
+                    Report density vs. identified reporters
                 </p>
 
                 {/* Say so when the heat surface is unavailable rather than quietly
@@ -627,8 +627,7 @@ export default function SpatialBiasHeatmap({
                     markers there -- readable, but not the same picture. */}
                 {mapReady && !canDrawHeat && (
                     <p className="text-[11px] text-amber-300/70 -mt-3 mb-4" role="status">
-                        This map provider can&apos;t draw a heat surface, so density is shown as
-                        graduated circles instead.
+                        This map provider can&apos;t draw heat, so density is shown as circles.
                     </p>
                 )}
 
@@ -653,9 +652,7 @@ export default function SpatialBiasHeatmap({
                 </div>
                 {heatmapData && !identityKnown && (
                     <p className="text-[11px] text-white/60 -mt-2 mb-4">
-                        Reporter counts need the Resident history module, which links a
-                        resident&apos;s reports by a keyed fingerprint of their email. Without it,
-                        reports can&apos;t be attributed to people.
+                        Reporter counts need the Resident history module (keyed email fingerprint).
                     </p>
                 )}
                 {identityKnown && anonymousReports > 0 && (
@@ -772,7 +769,7 @@ export default function SpatialBiasHeatmap({
                         })}
                     </ul>
                     <p className="text-[10px] text-white/30 mt-2">
-                        Clusters where reports-per-reporter exceeds 2x can indicate repeat reporting rather than widespread community concern.
+                        Over 2x reports per reporter can mean repeat reporting, not widespread concern.
                     </p>
                 </div>
             )}

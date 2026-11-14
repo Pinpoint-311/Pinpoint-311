@@ -133,7 +133,7 @@ describe('the module being on', () => {
         await mount({ enabled: true });
         await openQuestion();
         await answer('Much harder');
-        expect(host.textContent).toContain('did not go through');
+        expect(host.textContent).toContain('didn\'t go through');
     });
 });
 
