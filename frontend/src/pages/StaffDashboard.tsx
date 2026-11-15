@@ -60,6 +60,7 @@ import {
 import { CommentCard, CommentEmptyState } from '../components/commentUI';
 import { Button, Card, Modal, Textarea, StatusBadge, Badge, Chip, RoleChip } from '../components/ui';
 import { humanize } from '../utils/humanize';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import { ResidentHistoryCard, ResidentSearch } from '../components/ResidentHistory';
@@ -67,7 +68,7 @@ import { languageLabel } from '../utils/languages';
 import { sourceLabel } from '../utils/requestSource';
 import { assignmentPayload, draftAfterDepartmentChange, staffForDepartment } from '../utils/assignment';
 import { useAnnounce } from '../context/AccessibilityContext';
-import { api, MapLayer, IntegrationRequestLink } from '../services/api';
+import { api, MapLayer, IntegrationRequestLink, RequestList } from '../services/api';
 import { ServiceRequest, ServiceRequestDetail, ServiceDefinition, Statistics, AdvancedStatistics, RequestComment, ClosedSubstatus, User as UserType, Department, AuditLogEntry, HeatmapData, PlatformFeedbackStatistics } from '../types';
 import { XAxis, YAxis, ResponsiveContainer, AreaChart, Area, Tooltip } from 'recharts';
 import PlatformFeedbackStats from '../components/PlatformFeedbackStats';
@@ -131,6 +132,24 @@ const DETECTED_LANGUAGE_TAGS: Record<string, string> = {
 function languageTag(detected: unknown): string | undefined {
     if (typeof detected !== 'string') return undefined;
     return DETECTED_LANGUAGE_TAGS[detected.trim().toLowerCase()];
+}
+
+type PriorityFilter = 'all' | 'high' | 'medium' | 'low';
+
+// Priority precedence: manual > ai_analysis.priority_score > default 5
+function effectivePriority(r: ServiceRequest): number {
+    if (r.manual_priority_score != null) return r.manual_priority_score;
+    const aiAnalysis = r.ai_analysis as any;
+    if (aiAnalysis?.priority_score != null) return aiAnalysis.priority_score;
+    return 5;
+}
+
+function inPriorityBand(r: ServiceRequest, filter: PriorityFilter): boolean {
+    const priority = effectivePriority(r);
+    if (filter === 'high') return bandFor(priority) === 'high';
+    if (filter === 'medium') return bandFor(priority) === 'medium';
+    if (filter === 'low') return priority < 5;
+    return true;
 }
 
 export default function StaffDashboard() {
@@ -221,8 +240,15 @@ export default function StaffDashboard() {
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [currentView, setCurrentView] = useState<View>('dashboard');
-    const [requests, setRequests] = useState<ServiceRequest[]>([]);
-    const [allRequests, setAllRequests] = useState<ServiceRequest[]>([]); // For dashboard map
+    // The one request list: the 30s poll, the counts, the badges and every
+    // optimistic patch all read and write this.
+    const [allRequests, setAllRequests] = useState<ServiceRequest[]>([]);
+    // Set when the server capped the list: how many came back, of how many.
+    const [truncation, setTruncation] = useState<{ shown: number; total: number } | null>(null);
+    const receiveRequests = (list: RequestList) => {
+        setAllRequests(list);
+        setTruncation(list.truncatedOf !== undefined ? { shown: list.length, total: list.truncatedOf } : null);
+    };
     const [selectedRequest, setSelectedRequest] = useState<ServiceRequestDetail | null>(null);
     // Which statistics sections failed to load, in words, for the banner.
     const [statsErrors, setStatsErrors] = useState<string[]>([]);
@@ -314,6 +340,7 @@ export default function StaffDashboard() {
     // Assignment editing state
     const [editAssignment, setEditAssignment] = useState<{ departmentId: number | null; assignedTo: string | null } | null>(null);
     const [isSavingAssignment, setIsSavingAssignment] = useState(false);
+    const assignmentBusy = useRef(false);
 
     // Filter states
     const [filterDepartment, setFilterDepartment] = useState<number | null>(null);
@@ -362,7 +389,7 @@ export default function StaffDashboard() {
     const [isAIExpanded, setIsAIExpanded] = useState(false);
 
     // Map priority filter state ('all', 'high', 'medium', 'low')
-    const [mapPriorityFilter, setMapPriorityFilter] = useState<'all' | 'high' | 'medium' | 'low'>('all');
+    const [mapPriorityFilter, setMapPriorityFilter] = useState<PriorityFilter>('all');
 
     // Notification settings modal state
     const [showNotificationSettings, setShowNotificationSettings] = useState(false);
@@ -522,6 +549,10 @@ export default function StaffDashboard() {
             filtered = filtered.filter(r => r.service_code === filterService);
         }
 
+        if (mapPriorityFilter !== 'all') {
+            filtered = filtered.filter(r => inPriorityBand(r, mapPriorityFilter));
+        }
+
         // Apply assignment filter
         if (filterAssignment === 'me' && user) {
             filtered = filtered.filter(r => r.assigned_to === user.username);
@@ -540,16 +571,13 @@ export default function StaffDashboard() {
 
         // Sort based on selected sort order
         filtered.sort((a, b) => {
-            const getPriority = (r: ServiceRequest) =>
-                r.manual_priority_score ?? ((r.ai_analysis as any)?.priority_score) ?? 5;
-
             switch (sortOrder) {
                 case 'oldest':
                     return new Date(a.requested_datetime).getTime() - new Date(b.requested_datetime).getTime();
                 case 'priority_high':
-                    return getPriority(b) - getPriority(a);
+                    return effectivePriority(b) - effectivePriority(a);
                 case 'priority_low':
-                    return getPriority(a) - getPriority(b);
+                    return effectivePriority(a) - effectivePriority(b);
                 case 'alpha':
                     return (a.service_name || '').localeCompare(b.service_name || '');
                 case 'newest':
@@ -559,7 +587,7 @@ export default function StaffDashboard() {
         });
 
         return filtered;
-    }, [allRequests, currentView, searchQuery, filterDepartment, filterService, filterAssignment, scopeDepartmentId, filterPhotoReview, user, userDepartmentIds, sortOrder]);
+    }, [allRequests, currentView, searchQuery, filterDepartment, filterService, filterAssignment, scopeDepartmentId, mapPriorityFilter, filterPhotoReview, user, userDepartmentIds, sortOrder]);
 
     // Quick stats for the current view
     const quickStats = useMemo(() => {
@@ -596,34 +624,22 @@ export default function StaffDashboard() {
         if (!isAdmin && filterAssignment === 'all') setFilterAssignment('department');
     }, [isAdmin, filterAssignment]);
 
-    // Helper to get effective priority score (checks multiple sources)
-    const getEffectivePriority = (r: ServiceRequest): number => {
-        // Priority precedence: manual > ai_analysis.priority_score > default 5
-        if (r.manual_priority_score != null) return r.manual_priority_score;
-        // Check nested ai_analysis for priority_score (AI suggestion)
-        const aiAnalysis = r.ai_analysis as any;
-        if (aiAnalysis?.priority_score != null) return aiAnalysis.priority_score;
-        return 5; // Default
-    };
-
-    // Filter requests by priority for the map and list
+    // Filter requests by priority for the map
     const mapFilteredRequests = useMemo(() => {
         if (mapPriorityFilter === 'all') return allRequests;
-        return allRequests.filter(r => {
-            const priority = getEffectivePriority(r);
-            if (mapPriorityFilter === 'high') return bandFor(priority) === 'high';
-            if (mapPriorityFilter === 'medium') return bandFor(priority) === 'medium';
-            if (mapPriorityFilter === 'low') return priority < 5;
-            return true;
-        });
+        return allRequests.filter(r => inPriorityBand(r, mapPriorityFilter));
     }, [allRequests, mapPriorityFilter]);
+
+    // What "clear all" returns to: staff never see All Departments.
+    const defaultAssignment: 'all' | 'department' = isAdmin ? 'all' : 'department';
 
     // Clear all filters
     const clearFilters = () => {
         setSearchQuery('');
         setFilterDepartment(null);
         setFilterService(null);
-        setFilterAssignment("all");
+        setFilterAssignment(defaultAssignment);
+        setScopeDepartmentId(null);
         setMapPriorityFilter('all');
         setFilterPhotoReview(false);
     };
@@ -637,7 +653,7 @@ export default function StaffDashboard() {
     const activePanelFilters = (filterDepartment !== null ? 1 : 0) + (filterService !== null ? 1 : 0)
         + (mapPriorityFilter !== 'all' ? 1 : 0);
 
-    const hasActiveFilters = searchQuery.trim() || filterDepartment !== null || filterService !== null || filterAssignment !== 'all' || mapPriorityFilter !== 'all' || filterPhotoReview;
+    const hasActiveFilters = searchQuery.trim() || filterDepartment !== null || filterService !== null || filterAssignment !== defaultAssignment || scopeDepartmentId !== null || mapPriorityFilter !== 'all' || filterPhotoReview;
 
     /* How many reports are holding a photo nobody has decided about yet.
      *
@@ -669,7 +685,7 @@ export default function StaffDashboard() {
      * length change would interrupt whatever the user was reading twice a
      * minute over a change they did not make. Skipped on first render — the
      * initial count is not news. */
-    const filterSignature = `${searchQuery.trim()}|${filterDepartment}|${filterService}|${filterAssignment}|${mapPriorityFilter}|${currentView}|${filterPhotoReview}`;
+    const filterSignature = `${searchQuery.trim()}|${filterDepartment}|${filterService}|${filterAssignment}|${scopeDepartmentId}|${mapPriorityFilter}|${currentView}|${filterPhotoReview}`;
     const lastAnnouncedFilters = useRef<string | null>(null);
     useEffect(() => {
         if (isLoading) return;
@@ -695,7 +711,7 @@ export default function StaffDashboard() {
         const refreshRequests = async () => {
             try {
                 const freshRequests = await api.getRequests();
-                setAllRequests(freshRequests);
+                receiveRequests(freshRequests);
                 // Re-apply current filter by updating requests state
                 // The filtered list will update via the existing useMemo
             } catch (err) {
@@ -961,44 +977,39 @@ export default function StaffDashboard() {
     useEffect(() => { setDetailCollapsed(false); setDetailSpacer(0); }, [selectedRequest?.service_request_id, isNarrowViewport]);
 
     // Lock body scroll when mobile overlay is open to prevent scroll bleed-through
+    // Shares the Modal's counted lock, so closing a dialog over the overlay keeps it locked.
+    const hasSelectedRequest = !!selectedRequest;
     useEffect(() => {
-        if (selectedRequest && window.innerWidth < 1024) {
-            document.body.style.overflow = 'hidden';
-            document.body.style.touchAction = 'none';
-        } else {
-            document.body.style.overflow = '';
-            document.body.style.touchAction = '';
-        }
+        if (!hasSelectedRequest || window.innerWidth >= 1024) return;
+        const unlock = lockBodyScroll();
+        document.body.style.touchAction = 'none';
         return () => {
-            document.body.style.overflow = '';
+            unlock();
             document.body.style.touchAction = '';
         };
-    }, [selectedRequest]);
+    }, [hasSelectedRequest]);
 
-    // Load asset-related requests when selected request has a matched_asset
+    // Load asset-related requests when selected request has a matched_asset.
+    // Keyed on the ids, not the object, which the 30s detail refresh replaces.
+    const selectedSrid = selectedRequest?.service_request_id;
+    const matchedAssetId: string | undefined = (selectedRequest as any)?.matched_asset?.asset_id;
     useEffect(() => {
-        const loadAssetHistory = async () => {
-            const matchedAsset = (selectedRequest as any)?.matched_asset;
-            if (matchedAsset?.asset_id) {
-                setIsLoadingAssetHistory(true);
-                try {
-                    const related = await api.getAssetRelatedRequests(
-                        matchedAsset.asset_id,
-                        selectedRequest?.service_request_id
-                    );
-                    setAssetRelatedRequests(related);
-                } catch (err) {
-                    console.error('Failed to load asset history:', err);
-                    setAssetRelatedRequests([]);
-                } finally {
-                    setIsLoadingAssetHistory(false);
-                }
-            } else {
-                setAssetRelatedRequests([]);
-            }
-        };
-        loadAssetHistory();
-    }, [selectedRequest]);
+        if (!matchedAssetId || !selectedSrid) {
+            setAssetRelatedRequests([]);
+            setIsLoadingAssetHistory(false);
+            return;
+        }
+        let stale = false;
+        setIsLoadingAssetHistory(true);
+        api.getAssetRelatedRequests(matchedAssetId, selectedSrid)
+            .then(related => { if (!stale) setAssetRelatedRequests(related); })
+            .catch(err => {
+                console.error('Failed to load asset history:', err);
+                if (!stale) setAssetRelatedRequests([]);
+            })
+            .finally(() => { if (!stale) setIsLoadingAssetHistory(false); });
+        return () => { stale = true; };
+    }, [matchedAssetId, selectedSrid]);
 
     const loadInitialData = async () => {
         setIsLoading(true);
@@ -1011,8 +1022,7 @@ export default function StaffDashboard() {
                 api.getMapLayers(),
                 api.getMapsConfig(),
             ]);
-            setAllRequests(allRequestsData);
-            setRequests(allRequestsData); // Initial set
+            receiveRequests(allRequestsData);
             setServices(servicesData);
             setDepartments(depts);
             setUsers(usersData);
@@ -1068,6 +1078,22 @@ export default function StaffDashboard() {
         setStatsLoading(false);
     };
 
+    /* Which request the detail panel shows, for dropping late responses.
+     * Opening A then B used to let a slow A land last and replace B -- its
+     * detail, comments and history -- so a note typed next went to A. */
+    const detailSeq = useRef(0);
+    const commentsSeq = useRef(0);
+    const auditSeq = useRef(0);
+    const shownRequestRef = useRef<{ id: number; srid: string } | null>(null);
+    const isShown = (srid: string) => shownRequestRef.current?.srid === srid;
+    const woReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => { if (woReloadTimer.current) clearTimeout(woReloadTimer.current); }, []);
+    // A write that finishes after the panel moved on patches the list only.
+    const applyUpdated = (updated: ServiceRequestDetail) => {
+        if (isShown(updated.service_request_id)) setSelectedRequest(updated);
+        setAllRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+    };
+
     const loadRequestDetail = async (requestId: string) => {
         // Opening a request's detail view is how a staff user reads it --
         // whether that's a mouse click on a card, Enter/Space on one (both
@@ -1081,19 +1107,37 @@ export default function StaffDashboard() {
         if (markKeysRead(keys)) {
             setActivityTick(t => t + 1);
         }
+        const seq = ++detailSeq.current;
         try {
             const detail = await api.getRequestDetail(requestId);
+            if (seq !== detailSeq.current) return null;
+            if (shownRequestRef.current?.id !== detail.id) {
+                // A different request: nothing of the last one may carry over,
+                // least of all a half-typed public reply.
+                setComments([]);
+                setAuditLog([]);
+                setNewComment('');
+                setCommentTags([]);
+                setCommentVisibility('internal');
+                setEditAssignment(null);
+                if (woReloadTimer.current) clearTimeout(woReloadTimer.current);
+                woReloadTimer.current = null;
+            }
+            shownRequestRef.current = { id: detail.id, srid: detail.service_request_id };
             setSelectedRequest(detail);
             // Load comments and audit log for this request
             loadComments(detail.id);
-            loadAuditLog(requestId);
+            loadAuditLog(detail.service_request_id);
             setExternalRecords([]);
             if ((detail.external_links?.length ?? 0) > 0) {
+                const keep = (records: IntegrationRequestLink[]) => {
+                    if (seq === detailSeq.current) setExternalRecords(records);
+                };
                 api.getRequestIntegrationLinks(requestId)
-                    .then(setExternalRecords)
+                    .then(keep)
                     // Not knowing the external ids is not a reason to fail the
                     // whole detail view.
-                    .catch(() => setExternalRecords([]));
+                    .catch(() => keep([]));
             }
             return detail;
         } catch (err) {
@@ -1112,9 +1156,11 @@ export default function StaffDashboard() {
             // Synced work-order updates land as status/assignment/timeline notes;
             // reload the detail + comments shortly so they show up.
             if (res.ok) {
-                setTimeout(() => {
-                    loadRequestDetail(selectedRequest.service_request_id);
-                    if (selectedRequest.id) loadComments(selectedRequest.id);
+                const srid = selectedRequest.service_request_id;
+                if (woReloadTimer.current) clearTimeout(woReloadTimer.current);
+                woReloadTimer.current = setTimeout(() => {
+                    woReloadTimer.current = null;
+                    if (isShown(srid)) loadRequestDetail(srid);
                 }, 2500);
             }
         } catch (err: any) {
@@ -1125,8 +1171,13 @@ export default function StaffDashboard() {
         setTimeout(() => setWoRefresh(s => ({ ...s, msg: null })), 6000);
     };
 
+    // One write per click: a second press while the first is in flight is dropped.
+    const statusBusy = useRef(false);
+    const [isClosing, setIsClosing] = useState(false);
+    const closingRef = useRef(false);
+
     const handleStatusChange = async (status: string) => {
-        if (!selectedRequest) return;
+        if (!selectedRequest || statusBusy.current) return;
 
         // If closing, show modal to select substatus
         if (status === 'closed') {
@@ -1134,12 +1185,10 @@ export default function StaffDashboard() {
             return;
         }
 
+        statusBusy.current = true;
         try {
             const updated = await api.updateRequest(selectedRequest.service_request_id, { status });
-            setSelectedRequest(updated);
-            // Optimistic update: update list immediately without full reload
-            setAllRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
-            setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+            applyUpdated(updated);
             loadAuditLog(selectedRequest.service_request_id);
             /* Every write on this surface used to complete in total silence:
              * the only feedback was a button restyling itself. Non-visual users
@@ -1148,11 +1197,15 @@ export default function StaffDashboard() {
         } catch (err) {
             console.error('Failed to update status:', err);
             announce('Couldn\'t update the status. Try again.', 'assertive');
+        } finally {
+            statusBusy.current = false;
         }
     };
 
     const handleCloseWithSubstatus = async () => {
-        if (!selectedRequest) return;
+        if (!selectedRequest || closingRef.current) return;
+        closingRef.current = true;
+        setIsClosing(true);
         try {
             const updated = await api.updateRequest(selectedRequest.service_request_id, {
                 status: 'closed',
@@ -1160,10 +1213,7 @@ export default function StaffDashboard() {
                 completion_message: completionMessage || undefined,
                 completion_photo_url: closedSubstatus === 'resolved' ? completionPhotoUrl || undefined : undefined,
             });
-            setSelectedRequest(updated);
-            // Optimistic update: update list immediately without full reload
-            setAllRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
-            setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+            applyUpdated(updated);
             setShowClosedModal(false);
             setClosedSubstatus('resolved');
             setCompletionMessage('');
@@ -1173,12 +1223,17 @@ export default function StaffDashboard() {
         } catch (err) {
             console.error('Failed to close request:', err);
             announce('Couldn\'t close the request. Try again.', 'assertive');
+        } finally {
+            closingRef.current = false;
+            setIsClosing(false);
         }
     };
 
     const loadComments = async (requestId: number) => {
+        const seq = ++commentsSeq.current;
         try {
             const commentsData = await api.getComments(requestId);
+            if (seq !== commentsSeq.current || shownRequestRef.current?.id !== requestId) return;
             setComments(commentsData);
         } catch (err) {
             console.error('Failed to load comments:', err);
@@ -1186,17 +1241,22 @@ export default function StaffDashboard() {
     };
 
     const loadAuditLog = async (requestId: string) => {
+        const seq = ++auditSeq.current;
+        const current = () => seq === auditSeq.current && isShown(requestId);
         try {
             const logData = await api.getAuditLog(requestId);
-            setAuditLog(logData);
+            if (current()) setAuditLog(logData);
         } catch (err) {
             // Fallback - audit log may not exist for older requests
-            setAuditLog([]);
+            if (current()) setAuditLog([]);
         }
     };
 
+    // Enter in the box bypasses the disabled Send button, so the guard is a ref.
+    const commentBusy = useRef(false);
     const handleAddComment = async () => {
-        if (!selectedRequest || !newComment.trim()) return;
+        if (!selectedRequest || !newComment.trim() || commentBusy.current) return;
+        commentBusy.current = true;
         setIsSubmittingComment(true);
         try {
             const tags = commentVisibility === 'internal' ? liveTags(newComment, commentTags) : [];
@@ -1216,6 +1276,7 @@ export default function StaffDashboard() {
             console.error('Failed to add comment:', err);
             announce('Couldn\'t post the comment. Try again.', 'assertive');
         } finally {
+            commentBusy.current = false;
             setIsSubmittingComment(false);
         }
     };
@@ -1244,10 +1305,10 @@ export default function StaffDashboard() {
     // Old simple search filter removed - now using filteredSortedRequests above
 
     const getCounts = () => {
-        const open = requests.filter((r) => r.status === 'open').length;
-        const inProgress = requests.filter((r) => r.status === 'in_progress').length;
-        const closed = requests.filter((r) => r.status === 'closed').length;
-        return { open, inProgress, closed, total: requests.length };
+        const open = allRequests.filter((r) => r.status === 'open').length;
+        const inProgress = allRequests.filter((r) => r.status === 'in_progress').length;
+        const closed = allRequests.filter((r) => r.status === 'closed').length;
+        return { open, inProgress, closed, total: allRequests.length };
     };
 
     const counts = getCounts();
@@ -2712,6 +2773,13 @@ export default function StaffDashboard() {
                             {/* Request List */}
                             <div className="flex-1 overflow-auto overscroll-contain" onScroll={onListScroll}
                                 style={listHeaderCollapsed && collapseSpacer ? { paddingBottom: collapseSpacer } : undefined}>
+                                {!isLoading && truncation && (
+                                    <p role="status" className="mx-3 mt-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-100 text-xs">
+                                        {Number.isFinite(truncation.total)
+                                            ? `Showing newest ${truncation.shown.toLocaleString()} of ${truncation.total.toLocaleString()}. Use search or filters.`
+                                            : `Showing newest ${truncation.shown.toLocaleString()}. Use search or filters.`}
+                                    </p>
+                                )}
                                 {isLoading ? (
                                     <div className="flex justify-center py-12">
                                         <div className="w-8 h-8 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
@@ -3087,13 +3155,12 @@ export default function StaffDashboard() {
                                             </select>
                                             {editAssignment && (
                                                 <button onClick={async () => {
+                                                    if (assignmentBusy.current) return;
+                                                    assignmentBusy.current = true;
                                                     setIsSavingAssignment(true);
                                                     try {
                                                         const updated = await api.updateRequest(selectedRequest.service_request_id, assignmentPayload(editAssignment));
-                                                        setSelectedRequest(updated);
-                                                        // Optimistic update: update the request in both lists
-                                                        setAllRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
-                                                        setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+                                                        applyUpdated(updated);
                                                         setEditAssignment(null);
                                                         loadAuditLog(selectedRequest.service_request_id);
                                                         // The Save button simply vanishes on
@@ -3109,6 +3176,7 @@ export default function StaffDashboard() {
                                                         const reason = (err as { status?: number })?.status === 400 && err instanceof Error && err.message ? ` ${err.message}` : ' Try again.';
                                                         announce(`Couldn't save the assignment.${reason}`, 'assertive');
                                                     } finally {
+                                                        assignmentBusy.current = false;
                                                         setIsSavingAssignment(false);
                                                     }
                                                 }} disabled={isSavingAssignment} className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs sm:text-sm font-medium disabled:opacity-50 transition-all shadow-lg shadow-primary-500/20">{isSavingAssignment ? '...' : 'Save'}</button>
@@ -3135,8 +3203,7 @@ export default function StaffDashboard() {
                                                                     flagged: false,
                                                                     legal_hold: selectedRequest.legal_hold === true,
                                                                 });
-                                                                setSelectedRequest(updated);
-                                                                setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+                                                                applyUpdated(updated);
                                                                 announce('Flag cleared.');
                                                             } catch (err) {
                                                                 console.error('Failed to clear flag:', err);
@@ -3168,8 +3235,7 @@ export default function StaffDashboard() {
                                                                 const updated = await api.updateRequest(selectedRequest.service_request_id, {
                                                                     legal_hold: true
                                                                 });
-                                                                setSelectedRequest(updated);
-                                                                setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+                                                                applyUpdated(updated);
                                                                 announce('Legal hold placed. Exempt from retention.');
                                                             } catch (err) {
                                                                 console.error('Failed to enable legal hold:', err);
@@ -3182,8 +3248,7 @@ export default function StaffDashboard() {
                                                             const updated = await api.updateRequest(selectedRequest.service_request_id, {
                                                                 legal_hold: false
                                                             });
-                                                            setSelectedRequest(updated);
-                                                            setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+                                                            applyUpdated(updated);
                                                             announce('Legal hold removed.');
                                                         } catch (err) {
                                                             console.error('Failed to remove legal hold:', err);
@@ -3242,8 +3307,7 @@ export default function StaffDashboard() {
                                                 try {
                                                     const updated = await api.setPublicArchived(
                                                         selectedRequest.service_request_id, nowArchived);
-                                                    setSelectedRequest(updated);
-                                                    setRequests(prev => prev.map(r => r.id === updated.id ? updated : r));
+                                                    applyUpdated(updated);
                                                     loadAuditLog(selectedRequest.service_request_id);
                                                     announce(nowArchived
                                                         ? 'Archived from public view.'
@@ -4519,7 +4583,7 @@ export default function StaffDashboard() {
                         <Button variant="ghost" onClick={() => setShowClosedModal(false)}>
                             Cancel
                         </Button>
-                        <Button onClick={handleCloseWithSubstatus}>
+                        <Button onClick={handleCloseWithSubstatus} disabled={isClosing}>
                             Close Request
                         </Button>
                     </div>
@@ -4614,7 +4678,6 @@ export default function StaffDashboard() {
                 onCreated={(created) => {
                     // Reflect the new request immediately without a full reload.
                     setAllRequests(prev => [created as any, ...prev]);
-                    setRequests(prev => [created as any, ...prev]);
                 }}
                 onOpenRequest={(requestId) => {
                     // The form keeps what was typed, so reopening it picks up

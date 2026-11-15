@@ -85,6 +85,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 isAuthenticated: false,
                 isLoading: false,
             });
+            // Rethrown so the sign-in page says so: it used to leave the
+            // person on it with no message at all.
+            throw new Error('Signed in, but your account could not be loaded. Sign in again.');
         }
     };
 

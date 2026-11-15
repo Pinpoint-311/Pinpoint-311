@@ -23,6 +23,19 @@ function stripLoginParamsFromUrl() {
     }
 }
 
+
+// The callback's own messages (backend app/api/auth.py). Anything else in
+// ?error= is shown as the generic line.
+const KNOWN_LOGIN_ERRORS = new Set([
+    'Account is disabled. Contact an administrator.',
+    'Account not found. Ask an administrator to add you.',
+    'Email not provided by identity provider',
+    'This account is linked to a different Microsoft account. Ask an administrator.',
+    'Verify your email address with your sign-in provider first.',
+    'That sign-in link has expired or was already used. Sign in again.',
+    "Sign-in was canceled or didn't complete.",
+]);
+
 export default function Login() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -96,7 +109,9 @@ export default function Login() {
             // and simply display it in the UI.
             // searchParams has already decoded it; decoding again threw on any
             // message containing a literal "%" and blanked the sign-in page.
-            setError(urlError);
+            // Only messages this app sends are shown: anyone can put text in
+            // the link, and the town's sign-in page would display it.
+            setError(KNOWN_LOGIN_ERRORS.has(urlError) ? urlError : 'Sign-in did not finish. Sign in again.');
         }
     }, [searchParams, setToken]);
 

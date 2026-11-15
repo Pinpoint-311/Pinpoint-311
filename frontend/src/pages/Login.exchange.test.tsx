@@ -119,3 +119,18 @@ describe('signing in from the SSO callback', () => {
         expect(window.location.search).not.toContain('token');
     });
 });
+
+describe('the ?error= message', () => {
+    it("shows the callback's own messages", async () => {
+        mockFetch({ ok: true, body: {} });
+        visit('?error=' + encodeURIComponent('Account not found. Ask an administrator to add you.'));
+        expect(await screen.findByText('Account not found. Ask an administrator to add you.')).toBeTruthy();
+    });
+
+    it('never shows text someone put in the link', async () => {
+        mockFetch({ ok: true, body: {} });
+        visit('?error=' + encodeURIComponent('Your account is locked. Call 555-0100 to unlock it.'));
+        expect(await screen.findByText('Sign-in did not finish. Sign in again.')).toBeTruthy();
+        expect(screen.queryByText(/555-0100/)).toBeNull();
+    });
+});

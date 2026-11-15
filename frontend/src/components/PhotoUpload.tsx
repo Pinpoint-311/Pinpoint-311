@@ -179,7 +179,9 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
             e.preventDefault();
             setDragDepth(0);
             if (atCap) return;
-            const images = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+            // Some browsers report no type for HEIC; go by the extension then.
+            const images = Array.from(e.dataTransfer.files).filter((f) =>
+                f.type ? f.type.startsWith('image/') : /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
             if (images.length > 0) {
                 pendingFocus.current = 'after-add';
                 onAdd(images);
@@ -276,7 +278,7 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
                                 type="button"
                                 ref={(el) => { removeRefs.current[idx] = el; }}
                                 onClick={() => handleRemove(idx)}
-                                className="absolute -top-2 -right-2 p-1 bg-red-500 rounded-full opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                                className="absolute -top-2 -right-2 p-1 bg-red-500 rounded-full sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity"
                                 aria-label={`Remove photo ${idx + 1}`}
                             >
                                 <X className="w-4 h-4 text-white" aria-hidden="true" />

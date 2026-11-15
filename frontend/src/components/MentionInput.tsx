@@ -99,6 +99,8 @@ export default function MentionInput({
                 }}
                 onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
                 onKeyDown={(e) => {
+                    // Enter that confirms an IME composition is not a send.
+                    if (e.nativeEvent.isComposing) return;
                     if (open) {
                         if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(h => (h + 1) % matches.length); return; }
                         if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(h => (h - 1 + matches.length) % matches.length); return; }

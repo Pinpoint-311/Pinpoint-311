@@ -32,6 +32,7 @@ import RequestDetailMap from './RequestDetailMap';
 import PhotoLightbox from './PhotoLightbox';
 import { RawMapsConfig, mapProviderReady, resolveMapProviderConfig } from '../maps';
 import { matchesSearch } from '../utils/searchMatch';
+import { safeImageUrl } from '../utils/safeUrl';
 
 type StatusFilter = 'all' | 'open' | 'in_progress' | 'closed';
 
@@ -288,16 +289,21 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
         }
     };
 
+    // The request whose comments and timeline are wanted now. Switching
+    // quickly let the earlier request's answer land on the later one.
+    const wantedRequestRef = useRef<string | null>(null);
+
     const loadComments = async (requestId: string) => {
+        wantedRequestRef.current = requestId;
         setIsLoadingComments(true);
         try {
             const data = await api.getPublicComments(requestId);
-            setComments(data);
+            if (wantedRequestRef.current === requestId) setComments(data);
         } catch (err) {
             console.error('Failed to load comments:', err);
-            setComments([]);
+            if (wantedRequestRef.current === requestId) setComments([]);
         } finally {
-            setIsLoadingComments(false);
+            if (wantedRequestRef.current === requestId) setIsLoadingComments(false);
         }
     };
 
@@ -310,10 +316,10 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
             // usernames, which is the correct behaviour on a page anyone with
             // the link can open.
             const log = await api.getPublicAuditLog(requestId);
-            setAuditLog(log);
+            if (wantedRequestRef.current === requestId) setAuditLog(log);
         } catch (err) {
             console.error('Failed to load audit log:', err);
-            setAuditLog([]);
+            if (wantedRequestRef.current === requestId) setAuditLog([]);
         }
     };
 
@@ -339,11 +345,17 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
         }
     };
 
-    const copyLink = () => {
+    const copyLink = async () => {
         if (!selectedRequest) return;
         // Use hash-based URL for sharing
         const url = `${window.location.origin}/#track/${selectedRequest.service_request_id}`;
-        navigator.clipboard.writeText(url);
+        // Only claimed once it worked: the clipboard can be refused.
+        try {
+            await navigator.clipboard.writeText(url);
+        } catch {
+            announce("Couldn't copy the link", 'assertive');
+            return;
+        }
         setCopied(true);
         /* The button swaps to "Link Copied!" and swaps back two seconds later.
          * Nothing about that reaches a screen reader on its own -- the label
@@ -359,9 +371,14 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
      * reference number to somebody on the phone pasted a link. The button at the
      * top of the page already copies the link and still does; this one now
      * copies what it is next to. */
-    const copyReferenceId = () => {
+    const copyReferenceId = async () => {
         if (!selectedRequest) return;
-        navigator.clipboard.writeText(selectedRequest.service_request_id);
+        try {
+            await navigator.clipboard.writeText(selectedRequest.service_request_id);
+        } catch {
+            announce("Couldn't copy the reference ID", 'assertive');
+            return;
+        }
         setCopiedId(true);
         announce('Reference ID copied to clipboard');
         setTimeout(() => setCopiedId(false), 2000);
@@ -658,19 +675,19 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                 {selectedRequest.completion_message && (
                                     <p className="text-white/60 text-sm mt-2">{selectedRequest.completion_message}</p>
                                 )}
-                                {selectedRequest.completion_photo_url && (
+                                {safeImageUrl(selectedRequest.completion_photo_url) && (
                                     /* A button opening the in-page lightbox, not an onClick on
                                        the <img>: an image with a click handler is invisible to
                                        the keyboard, and the lightbox is how every other photo
                                        on this page enlarges. */
                                     <button
                                         type="button"
-                                        onClick={() => openLightbox(selectedRequest.completion_photo_url!, 'Completion photo')}
+                                        onClick={() => openLightbox(safeImageUrl(selectedRequest.completion_photo_url)!, 'Completion photo')}
                                         aria-label="View completion photo full size"
                                         className="block w-fit mt-3"
                                     >
                                         <img
-                                            src={selectedRequest.completion_photo_url}
+                                            src={safeImageUrl(selectedRequest.completion_photo_url)!}
                                             alt="Completion photo"
                                             className="rounded-lg max-h-48 object-contain cursor-pointer hover:opacity-90 transition-opacity"
                                         />
@@ -738,7 +755,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                 ))}
                             </div>
                         </Card>
-                        {selectedRequest.completion_photo_url && (
+                        {safeImageUrl(selectedRequest.completion_photo_url) && (
                             <Card className="overflow-hidden mt-4">
                                 <div className="p-4 border-b border-white/10">
                                     <h3 className="font-semibold text-white flex items-center gap-2">
@@ -747,14 +764,14 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                                     </h3>
                                 </div>
                                 <a
-                                    href={selectedRequest.completion_photo_url}
+                                    href={safeImageUrl(selectedRequest.completion_photo_url)!}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="block group"
                                 >
                                     <div className="relative overflow-hidden">
                                         <img
-                                            src={selectedRequest.completion_photo_url}
+                                            src={safeImageUrl(selectedRequest.completion_photo_url)!}
                                             alt="Completion photo"
                                             className="w-full max-h-64 object-cover transition-transform duration-300 group-hover:scale-105"
                                         />

@@ -1283,7 +1283,7 @@ export default function ManualIntake({
                         <Disclosure
                             icon={Settings2}
                             title="Staff options"
-                            hint="Assignment, priority, internal note, confirmation."
+                            hint="Assignment, priority, internal note, contact."
                             open={showStaff}
                             onToggle={() => setShowStaff(v => !v)}
                             panelId="intake-staff-panel"
@@ -1340,8 +1340,9 @@ export default function ManualIntake({
                                 disabled={!emailIsValid}
                                 onChange={e => setSendConfirmation(e.target.checked)}
                                 aria-describedby="intake-send-confirmation-hint"
-                                title={`Send the ${copy.who} a confirmation`}
-                                description={emailIsValid ? `Emailed to ${email.trim()}.` : `Add the ${copy.who}’s email to send one.`}
+                                // Unchecked opts the caller out of every later update, not just this email.
+                                title={`Contact the ${copy.who} about this report`}
+                                description={emailIsValid ? `Emails to ${email.trim()}.` : `Needs the ${copy.who}’s email.`}
                                 descriptionId="intake-send-confirmation-hint"
                             />
                         </Disclosure>

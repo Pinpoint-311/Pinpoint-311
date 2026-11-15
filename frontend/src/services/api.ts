@@ -29,6 +29,13 @@ import type {
 } from './upgradeTypes';
 
 /** What to tell a person when the server could not be reached at all. */
+
+/**
+ * The staff request list. `truncatedOf` is set when the server cut it short
+ * (X-Truncated: 1): the full count from X-Total-Count, or NaN if not sent.
+ */
+export type RequestList = ServiceRequest[] & { truncatedOf?: number };
+
 export const NETWORK_FAILURE_MESSAGE =
     "Can't reach the server. Check your connection and try again.";
 
@@ -430,7 +437,8 @@ class ApiClient {
 
     private async request<T>(
         endpoint: string,
-        options: RequestInit = {}
+        options: RequestInit = {},
+        onHeaders?: (headers: Headers) => void,
     ): Promise<T> {
         if (hasDotSegment(endpoint)) {
             throw new Error('Invalid request path');
@@ -446,7 +454,11 @@ class ApiClient {
 
         // Add Accept-Language header for automatic backend translation
         // Must match the LANGUAGE_STORAGE_KEY in TranslationContext.tsx
-        const preferredLanguage = localStorage.getItem('preferred_language') || 'en';
+        // Blocked storage (private mode, strict settings) must not stop every request.
+        let preferredLanguage = 'en';
+        try {
+            preferredLanguage = localStorage.getItem('preferred_language') || 'en';
+        } catch { /* keep 'en' */ }
         headers['Accept-Language'] = preferredLanguage;
 
         // Whether *this* request carried a session, captured before it goes
@@ -509,6 +521,8 @@ class ApiClient {
             failure.status = response.status;
             throw failure;
         }
+
+        onHeaders?.(response.headers);
 
         if (response.status === 204) {
             return undefined as T;
@@ -776,12 +790,19 @@ class ApiClient {
     }
 
     // Service Requests (Staff)
-    async getRequests(status?: string, includeDeleted?: boolean): Promise<ServiceRequest[]> {
+    async getRequests(status?: string, includeDeleted?: boolean): Promise<RequestList> {
         const params = new URLSearchParams();
         if (status) params.append('status', status);
         if (includeDeleted) params.append('include_deleted', 'true');
         const queryString = params.toString() ? `?${params.toString()}` : '';
-        return this.request<ServiceRequest[]>(`/open311/v2/staff/requests${queryString}`);
+        let truncatedOf: number | undefined;
+        const list = await this.request<RequestList>(`/open311/v2/staff/requests${queryString}`, {}, (h) => {
+            if (h.get('X-Truncated') !== '1') return;
+            const total = Number(h.get('X-Total-Count'));
+            truncatedOf = Number.isFinite(total) && total > 0 ? total : Number.NaN;
+        });
+        if (truncatedOf !== undefined && Array.isArray(list)) list.truncatedOf = truncatedOf;
+        return list;
     }
 
     async getRequestDetail(requestId: string): Promise<ServiceRequestDetail> {

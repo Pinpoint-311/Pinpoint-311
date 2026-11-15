@@ -9,6 +9,7 @@ import { qrSvg } from '../utils/qr';
 import { isPlaceholderEmail } from '../utils/placeholderEmail';
 import { analyzedByLabel } from '../utils/analyzedBy';
 import { useAnnounce } from '../context/AccessibilityContext';
+import { safeImageUrl } from '../utils/safeUrl';
 
 interface PrintWorkOrderProps {
     request: ServiceRequestDetail;
@@ -50,11 +51,6 @@ function escapeDeep<T>(value: T): T {
  *  dialog opens. Exported for the test. */
 export const MAP_EMBED_SETTLE_MS = 2000;
 
-/** Only web and inline-image addresses may appear in an <img src>. */
-function safeImageUrl(url: unknown): string | null {
-    const u = String(url ?? '').trim();
-    return /^(https?:\/\/|data:image\/(png|jpe?g|gif|webp);base64,|\/)/i.test(u) ? u : null;
-}
 
 export default function PrintWorkOrder({
     request: rawRequest, auditLog: rawAuditLog, comments: rawComments,

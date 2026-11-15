@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
+import { lockBodyScroll } from '../../utils/scrollLock';
+
+// Open dialogs, oldest first. Only the last one answers Escape and Tab, so
+// Escape in a nested dialog closes that dialog and not the one beneath it.
+const openStack: symbol[] = [];
 
 interface ModalProps {
     isOpen: boolean;
@@ -86,21 +91,25 @@ export const Modal: React.FC<ModalProps> = ({
         xl: 'max-w-4xl',
     };
 
-    // Handle body scroll lock
+    const stackId = useRef(Symbol('modal'));
+    const wasOpen = useRef(false);
+
     useEffect(() => {
-        if (isOpen) {
-            document.body.style.overflow = 'hidden';
-        } else {
-            document.body.style.overflow = 'unset';
-        }
+        if (!isOpen) return;
+        const id = stackId.current;
+        openStack.push(id);
+        const unlock = lockBodyScroll();
         return () => {
-            document.body.style.overflow = 'unset';
+            const i = openStack.lastIndexOf(id);
+            if (i !== -1) openStack.splice(i, 1);
+            unlock();
         };
     }, [isOpen]);
 
     // Focus management
     useEffect(() => {
         if (isOpen) {
+            wasOpen.current = true;
             // Store the previously focused element
             previousActiveElement.current = document.activeElement as HTMLElement;
 
@@ -120,8 +129,9 @@ export const Modal: React.FC<ModalProps> = ({
             // Cancelled if the dialog closes or unmounts first, so it cannot
             // fire into whatever is on screen next.
             return () => clearTimeout(timer);
-        } else {
-            // Return focus to trigger element or previous element
+        } else if (wasOpen.current) {
+            // Only on open -> closed: a dialog mounted closed must not take focus.
+            wasOpen.current = false;
             if (triggerRef?.current) {
                 triggerRef.current.focus();
             } else if (previousActiveElement.current) {
@@ -132,6 +142,7 @@ export const Modal: React.FC<ModalProps> = ({
 
     // Handle Escape key - WCAG 2.1.2 No Keyboard Trap
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
+        if (openStack[openStack.length - 1] !== stackId.current) return;
         if (event.key === 'Escape') {
             event.preventDefault();
             onClose();

@@ -343,7 +343,7 @@ describe('staff options', () => {
         await user.selectOptions(assignee, 'jdoe');
         await user.selectOptions(screen.getByLabelText(/^Priority/), '8');
         await user.type(screen.getByLabelText(/^Internal note/), 'Owner is on vacation');
-        const confirm = screen.getByLabelText(/send the resident a confirmation/i) as HTMLInputElement;
+        const confirm = screen.getByLabelText(/contact the resident about this report/i) as HTMLInputElement;
         expect(confirm.checked).toBe(true);
         await user.click(confirm);
 
@@ -363,7 +363,7 @@ describe('staff options', () => {
         const user = userEvent.setup();
         await open();
         await user.click(screen.getByRole('button', { name: /staff options/i }));
-        const confirm = screen.getByLabelText(/send the resident a confirmation/i) as HTMLInputElement;
+        const confirm = screen.getByLabelText(/contact the resident about this report/i) as HTMLInputElement;
         expect(confirm.disabled).toBe(true);
         expect(confirm.checked).toBe(false);
     });

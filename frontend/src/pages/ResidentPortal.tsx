@@ -150,8 +150,13 @@ export default function ResidentPortal() {
     const [showDisclaimerModal, setShowDisclaimerModal] = useState(false);
     const [disclaimerChecked, setDisclaimerChecked] = useState(false);
     const [hasAcknowledgedDisclaimer, setHasAcknowledgedDisclaimer] = useState(() => {
-        // Check localStorage on initial load
-        return localStorage.getItem('disclaimer_acknowledged_v1') === 'true';
+        // Check localStorage on initial load. Blocked storage throws, which
+        // here, in an initializer, would take the whole portal down.
+        try {
+            return localStorage.getItem('disclaimer_acknowledged_v1') === 'true';
+        } catch {
+            return false;
+        }
     });
 
     // Show disclaimer modal if not acknowledged
@@ -230,9 +235,12 @@ export default function ResidentPortal() {
         if (!disclaimerChecked) return;
 
         // Generate session ID for logging
-        const sessionId = localStorage.getItem('session_id') ||
-            `sess_${Date.now()}_${Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 9)}`;
-        localStorage.setItem('session_id', sessionId);
+        const fresh = `sess_${Date.now()}_${Array.from(crypto.getRandomValues(new Uint8Array(6))).map(b => b.toString(36).padStart(2, '0')).join('').slice(0, 9)}`;
+        let sessionId = fresh;
+        try {
+            sessionId = localStorage.getItem('session_id') || fresh;
+            localStorage.setItem('session_id', sessionId);
+        } catch { /* storage blocked: this visit's id only */ }
 
         // Log acknowledgment to backend
         try {
@@ -247,7 +255,7 @@ export default function ResidentPortal() {
         }
 
         // Store acknowledgment locally
-        localStorage.setItem('disclaimer_acknowledged_v1', 'true');
+        try { localStorage.setItem('disclaimer_acknowledged_v1', 'true'); } catch { /* storage blocked */ }
         setHasAcknowledgedDisclaimer(true);
         setShowDisclaimerModal(false);
     };

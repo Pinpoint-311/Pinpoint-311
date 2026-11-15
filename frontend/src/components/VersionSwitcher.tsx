@@ -12,6 +12,7 @@ import {
 import { useOptionalAnnounce } from './liveAnnounce';
 import { AccordionSection, Checkbox, Chip, Modal, statusTone, type ChipTone } from './ui';
 import { humanize } from '../utils/humanize';
+import { safeHttpsUrl } from '../utils/safeUrl';
 
 /**
  * Version Control (docs/design/secure-upgrades.md, Phase 3).
@@ -527,7 +528,7 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                                     <details className="text-xs">
                                         <summary className="cursor-pointer text-white/70">Release notes</summary>
                                         <div className="mt-1 whitespace-pre-line text-white/65 max-h-60 overflow-y-auto">{r.notes}</div>
-                                        {r.url && <a className="underline text-indigo-300" href={r.url} target="_blank" rel="noopener noreferrer">Full release<span className="sr-only"> (opens in a new tab)</span></a>}
+                                        {safeHttpsUrl(r.url) && <a className="underline text-indigo-300" href={safeHttpsUrl(r.url)!} target="_blank" rel="noopener noreferrer">Full release<span className="sr-only"> (opens in a new tab)</span></a>}
                                     </details>
                                 )}
                                 <div className="flex flex-wrap items-center gap-2">
