@@ -26,3 +26,15 @@ except Exception:
 
     cfg.get_settings = lambda: _Settings()
     sys.modules["app.core.config"] = cfg
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_schema_feature_cache():
+    """Each test brings its own database; a table seen in one is not in the next."""
+    from app.db import schema_features
+    schema_features.reset()
+    yield
+    schema_features.reset()

@@ -959,8 +959,10 @@ async def screen_photo(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
                             detail="That file is not an image.")
 
-    from app.services import image_redaction, photo_handles
+    from app.services import image_redaction, photo_handles, photo_provenance
 
+    # Read now: the bytes that are kept have had their metadata stripped.
+    provenance = photo_provenance.read_marker(raw)
     media = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
     verdict, batch = await image_redaction.screen_and_redact([media])
 
@@ -1026,6 +1028,7 @@ async def screen_photo(
 
     handle = await photo_handles.mint(
         db, verdict="ready", media=batch.media[0], faces=batch.faces, plates=batch.plates,
+        provenance=provenance,
     )
     await db.commit()
     return {
@@ -1225,6 +1228,7 @@ async def _intake_resident_report(
         )
 
     inline_media = [value for _, value in resolved.inline]
+    photo_markers = _photo_markers(resolved, inline_media)
     verdict, redacted = await image_redaction.screen_and_redact(inline_media)
     if verdict.should_block:
         logger.info("[CREATE REQUEST] blocked: explicit image")
@@ -1246,6 +1250,7 @@ async def _intake_resident_report(
         if src_index < len(resolved.inline):
             slots[resolved.inline[src_index][0]] = redacted.media[out_index]
     request_data.media_urls = [slots[i] for i in sorted(slots)]
+    photo_markers = _place_markers(photo_markers, slots)
 
     # Photos the detector could not clear. They are NOT put in media_urls -- see
     # ServiceRequest.media_pending_review -- so no public surface can render one
@@ -1288,6 +1293,8 @@ async def _intake_resident_report(
     assigned_department_id, assigned_to, routing_rule = await _resolve_assignment(db, service)
     audit_extra = {**(audit_extra or {}),
                    "routing": _routing_audit(assigned_department_id, assigned_to, routing_rule)}
+    if photo_markers:
+        audit_extra["photo_ai_markers"] = photo_markers
 
     # Create request with auto-assignment
     service_request = ServiceRequest(
@@ -2066,8 +2073,10 @@ async def create_manual_intake(
 
     # Photos: redeemed from pick-time handles where the browser screened them,
     # redacted inline otherwise. See _redeem_intake_media.
+    intake_markers: list = []
     intake_data.media_urls, intake_pending = await _redeem_intake_media(
-        db, intake_data.media_urls, flagged=intake_data.media_flagged or [])
+        db, intake_data.media_urls, flagged=intake_data.media_flagged or [],
+        markers=intake_markers)
     if intake_pending:
         logger.warning("[MANUAL INTAKE] %d photo(s) held for staff review", len(intake_pending))
 
@@ -2151,6 +2160,8 @@ async def create_manual_intake(
         ) if chosen
     ]
     audit_extra = {"routing": _routing_audit(assigned_department_id, assigned_to, routing_rule)}
+    if intake_markers:
+        audit_extra["photo_ai_markers"] = intake_markers
     if chosen_fields:
         options = {"fields": chosen_fields}
         if chosen_department_id is not None:
@@ -2234,7 +2245,29 @@ async def _validate_intake_staff_options(db: AsyncSession, intake_data: ManualIn
     return department_id, username
 
 
-async def _redeem_intake_media(db: AsyncSession, media, flagged=()):
+def _photo_markers(resolved, inline_media) -> list:
+    """(submitted slot, marker) for each photo carrying an AI marker: from the
+    handles, which read it at pick time, and from the inline photos, read here
+    before redaction strips the metadata."""
+    from app.services import photo_provenance
+    found = list(resolved.markers)
+    for (slot, _), value in zip(resolved.inline, inline_media):
+        marker = photo_provenance.read_marker_from_data_uri(value)
+        if marker:
+            found.append((slot, marker))
+    return found
+
+
+def _place_markers(found: list, slots: dict) -> list:
+    """The markers for the "submitted" audit entry, each with `photo`: its
+    1-based position in media_urls, so staff see it under that photo. A photo
+    held for review is not in media_urls; its marker keeps photo=None.
+    Staff-only: _public_audit_extra never passes this key."""
+    position = {slot: i + 1 for i, slot in enumerate(sorted(slots))}
+    return [{**marker, "photo": position.get(slot)} for slot, marker in found]
+
+
+async def _redeem_intake_media(db: AsyncSession, media, flagged=(), markers=None):
     """Photos for a staff-entered request: (media_urls, media_pending_review).
 
     The staff form screens photos when they are picked, exactly like the
@@ -2267,6 +2300,7 @@ async def _redeem_intake_media(db: AsyncSession, media, flagged=()):
             },
         )
 
+    found = _photo_markers(resolved, [value for _, value in resolved.inline]) if markers is not None else []
     redacted = await image_redaction.redact_media([value for _, value in resolved.inline])
     # Rebuild the order the photos were attached in. redact_media's early
     # returns leave `kept` empty while still returning every photo, so an empty
@@ -2277,6 +2311,8 @@ async def _redeem_intake_media(db: AsyncSession, media, flagged=()):
         if src_index < len(resolved.inline) and out_index < len(redacted.media):
             slots[resolved.inline[src_index][0]] = redacted.media[out_index]
     ordered = [slots[i] for i in sorted(slots)]
+    if markers is not None:
+        markers.extend(_place_markers(found, slots))
 
     # A photo the redactor could not clear is held back rather than published
     # unblurred. The clerk is a member of staff and can release it from the

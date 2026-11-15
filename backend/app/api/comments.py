@@ -7,7 +7,7 @@ from sqlalchemy import select
 from typing import List
 
 from app.db.session import get_db
-from app.models import RequestAuditLog, RequestComment, User
+from app.models import Department, RequestAccessGrant, RequestAuditLog, RequestComment, User
 from app.schemas import RequestCommentCreate, RequestCommentResponse
 from app.core.auth import get_current_user, get_current_staff
 from app.api.scoping import scoped_request
@@ -56,6 +56,26 @@ async def create_comment(
     if not request:
         raise HTTPException(status_code=404, detail="Service request not found")
     
+    # @ tags: internal notes only -- a public reply goes to the resident, and
+    # tagging staff on it would email them a reply that was not for them.
+    tagged_users, tagged_departments = [], []
+    if comment_data.mention_user_ids or comment_data.mention_department_ids:
+        if comment_data.visibility.value != "internal":
+            raise HTTPException(status_code=400, detail="Tags work in internal notes only.")
+        user_ids = set(comment_data.mention_user_ids)
+        dept_ids = set(comment_data.mention_department_ids)
+        if user_ids:
+            tagged_users = (await db.execute(
+                select(User).where(User.id.in_(user_ids)).where(User.is_active == True)
+                .where(User.role.in_(["staff", "admin"]))
+            )).scalars().all()
+        if dept_ids:
+            tagged_departments = (await db.execute(
+                select(Department).where(Department.id.in_(dept_ids))
+            )).scalars().all()
+        if len(tagged_users) != len(user_ids) or len(tagged_departments) != len(dept_ids):
+            raise HTTPException(status_code=400, detail="Unknown person or department.")
+
     # Create comment
     comment = RequestComment(
         service_request_id=request_id,
@@ -66,6 +86,22 @@ async def create_comment(
     )
     
     db.add(comment)
+    if tagged_users or tagged_departments:
+        await db.flush()
+        existing = (await db.execute(
+            select(RequestAccessGrant.user_id, RequestAccessGrant.department_id)
+            .where(RequestAccessGrant.service_request_id == request_id)
+        )).all()
+        have_users = {u for u, _ in existing if u}
+        have_depts = {d for _, d in existing if d}
+        for u in tagged_users:
+            if u.id not in have_users:
+                db.add(RequestAccessGrant(service_request_id=request_id, user_id=u.id,
+                                          comment_id=comment.id, granted_by=current_user.username))
+        for d in tagged_departments:
+            if d.id not in have_depts:
+                db.add(RequestAccessGrant(service_request_id=request_id, department_id=d.id,
+                                          comment_id=comment.id, granted_by=current_user.username))
 
     # Same timeline entry as the public path. `new_value` carries the
     # visibility rather than the text: an internal note is a different event to
@@ -80,6 +116,10 @@ async def create_comment(
         new_value=comment_data.visibility.value,
         actor_type="staff",
         actor_name=current_user.username,
+        extra_data=({
+            "tagged_users": [u.username for u in tagged_users],
+            "tagged_departments": [d.name for d in tagged_departments],
+        } if (tagged_users or tagged_departments) else None),
     ))
     await db.commit()
     await db.refresh(comment)
@@ -107,10 +147,14 @@ async def create_comment(
     # note is for the people working the request: the assignee and the
     # department, never the commenter, and not the admins or the last person
     # to touch it. Each person's notification settings still apply.
+    # Anyone tagged is emailed too, whatever their settings say: a tag is
+    # addressed to them.
     if comment_data.visibility.value == "internal":
         from app.tasks.service_requests import notify_staff_of_activity
         enqueue(notify_staff_of_activity, request_id, "comments",
-                actor=current_user.username, audience="department")
+                actor=current_user.username, audience="department",
+                tagged_user_ids=[u.id for u in tagged_users],
+                tagged_department_ids=[d.id for d in tagged_departments])
 
     return comment
 

@@ -994,7 +994,8 @@ New request: {request.service_name}
 
 
 @celery_app.task
-def notify_staff_of_activity(request_id: int, event: str, actor: str = None, audience: str = None):
+def notify_staff_of_activity(request_id: int, event: str, actor: str = None, audience: str = None,
+                             tagged_user_ids=None, tagged_department_ids=None):
     """Notify assigned staff / department about activity on an existing request,
     honoring each user's notification preferences.
 
@@ -1009,6 +1010,10 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
     staff -- and nobody else, with no fall-back to the last person who touched
     it or to the admins. (A public reply notifies no staff at all; the resident
     is told by email instead. See api/comments.py.)
+
+    tagged_user_ids / tagged_department_ids are the people and departments
+    tagged with @ in that note. They are emailed whatever their settings say --
+    the note was addressed to them -- under a "Tagged" subject.
     """
     import logging
     logger = logging.getLogger(__name__)
@@ -1131,6 +1136,28 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
                     for a in admin_result.scalars().all():
                         recipients[a.id] = a
 
+            tagged = set()
+            if tagged_user_ids:
+                for u in (await db.execute(
+                    select(User).where(User.id.in_(tagged_user_ids)).where(User.is_active == True)
+                )).scalars().all():
+                    recipients[u.id] = u
+                    tagged.add(u.id)
+            if tagged_department_ids:
+                for u in (await db.execute(
+                    select(User)
+                    .join(user_departments)
+                    .where(user_departments.c.department_id.in_(tagged_department_ids))
+                    .where(User.is_active == True)
+                )).scalars().all():
+                    recipients[u.id] = u
+                    tagged.add(u.id)
+            tagged_by = actor
+            if tagged and actor:
+                author = (await db.execute(select(User).where(User.username == actor))).scalar_one_or_none()
+                if author and author.full_name:
+                    tagged_by = author.full_name
+
             staff_link = staff_request_link(portal_url, request)
             from app.services.email_templates import staff_status_label
             status_text = staff_status_label(request.status, getattr(request, 'closed_substatus', None))
@@ -1147,21 +1174,26 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
                     is_actor=bool(actor) and staff.username == actor,
                     sms_enabled_globally=sms_enabled_globally,
                 )
+                is_tagged = staff.id in tagged and not (actor and staff.username == actor)
+                if is_tagged:
+                    send_email = True
+                this_label = "You were tagged" if is_tagged else label
 
                 if send_email and staff.email:
                     message = L.build_email(
-                        subject=subject,
+                        subject=(f"{this_label}: {request.service_request_id} — {request.service_name}"
+                                 if is_tagged else subject),
                         township_name=township_name,
                         logo_url=logo_url,
                         primary_color=primary_color,
-                        preheader=f"{label} - {request.service_request_id}",
+                        preheader=f"{this_label} - {request.service_request_id}",
                         # The greeting carried nothing, and the sentence under
                         # it was the heading lower-cased with four words after
                         # it -- a fragment assembled in English word order that
                         # said no more than the heading already had.
                         blocks=[
                             L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
-                                   eyebrow=label,
+                                   eyebrow=this_label,
                                    status=f"{status_text} · {request.service_request_id}",
                                    step={"open": 0, "in_progress": 1, "closed": 2}.get(
                                        getattr(request.status, "value", request.status)),
@@ -1170,7 +1202,7 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
                                 ("Request", f"{request.service_request_id} - {request.service_name}"),
                                 ("Status", status_text),
                                 ("Address", request.address or "Not provided"),
-                            ]),
+                            ] + ([("Tagged by", tagged_by)] if is_tagged and tagged_by else [])),
                             L.button("View request in the staff dashboard", staff_link),
                         ],
                         footer_lines=[

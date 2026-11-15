@@ -502,6 +502,30 @@ class RequestComment(Base):
     service_request = relationship("ServiceRequest", backref="comments")
 
 
+class RequestAccessGrant(Base):
+    """A person or department tagged on a request, and so able to open it.
+
+    Department scoping (api/scoping.py) keeps a request to its own department.
+    Tagging someone from another department in an internal note asks them to
+    look, so it lets them: the author is told so before the note is sent. One
+    of user_id / department_id is set.
+    """
+    __tablename__ = "request_access_grants"
+    __table_args__ = (
+        CheckConstraint("(user_id IS NULL) <> (department_id IS NULL)",
+                        name="ck_request_access_grants_one_target"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    service_request_id = Column(Integer, ForeignKey("service_requests.id", ondelete="CASCADE"),
+                                nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    department_id = Column(Integer, ForeignKey("departments.id", ondelete="CASCADE"), index=True)
+    comment_id = Column(Integer, ForeignKey("request_comments.id", ondelete="SET NULL"))
+    granted_by = Column(String(100), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class RequestAuditLog(Base):
     """Audit trail for all changes to service requests"""
     __tablename__ = "request_audit_logs"
@@ -1774,6 +1798,9 @@ class ScreenedPhoto(Base):
     media = Column(Text)                      # redacted data URI, or NULL
     faces = Column(Integer, default=0, nullable=False)
     plates = Column(Integer, default=0, nullable=False)
+    # The "made with AI" marker the upload carried (photo_provenance), read
+    # before the metadata was stripped -- the stored bytes no longer have it.
+    provenance = Column(JSON)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     expires_at = Column(DateTime(timezone=True), nullable=False, index=True)

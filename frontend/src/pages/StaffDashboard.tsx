@@ -81,6 +81,8 @@ import RedirectStatsPanel from '../components/RedirectStatsPanel';
 import { matchesSearch } from '../utils/searchMatch';
 import { isPlaceholderEmail } from '../utils/placeholderEmail';
 import { analyzedByLabel } from '../utils/analyzedBy';
+import { photoMarkerText, photoMarkers } from '../utils/photoMarkers';
+import MentionInput, { liveTags, type MentionOption } from '../components/MentionInput';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -254,6 +256,19 @@ export default function StaffDashboard() {
     // A note taken at intake before notes became comments still lives in
     // staff_notes; it is shown as what it was, the first internal comment, by
     // whoever logged the request. (It was shown nowhere on screen before.)
+    // Who can be tagged with @ in an internal note: departments, then people.
+    const mentionOptions = useMemo<MentionOption[]>(() => [
+        ...departments.map(d => ({ kind: 'department' as const, id: d.id, label: d.name })),
+        ...users
+            .filter(u => u.id !== user?.id)
+            .map(u => ({
+                kind: 'user' as const,
+                id: u.id,
+                label: u.full_name || u.username,
+                sub: (u.departments || []).map(d => d.name).join(', ') || undefined,
+            })),
+    ], [departments, users, user?.id]);
+
     const thread = useMemo<RequestComment[]>(() => {
         const note = selectedRequest?.staff_notes?.trim();
         if (!note) return comments;
@@ -268,6 +283,7 @@ export default function StaffDashboard() {
     }, [comments, auditLog, selectedRequest]);
     const [newComment, setNewComment] = useState('');
     const [commentVisibility, setCommentVisibility] = useState<'internal' | 'external'>('internal');
+    const [commentTags, setCommentTags] = useState<MentionOption[]>([]);
     const [isSubmittingComment, setIsSubmittingComment] = useState(false);
 
     // Delete modal state
@@ -1163,8 +1179,13 @@ export default function StaffDashboard() {
         if (!selectedRequest || !newComment.trim()) return;
         setIsSubmittingComment(true);
         try {
-            await api.createComment(selectedRequest.id, newComment.trim(), commentVisibility);
+            const tags = commentVisibility === 'internal' ? liveTags(newComment, commentTags) : [];
+            await api.createComment(selectedRequest.id, newComment.trim(), commentVisibility, {
+                userIds: tags.filter(t => t.kind === 'user').map(t => t.id),
+                departmentIds: tags.filter(t => t.kind === 'department').map(t => t.id),
+            });
             setNewComment('');
+            setCommentTags([]);
             loadComments(selectedRequest.id);
             /* The input clearing is the only visual confirmation, and an empty
              * field is indistinguishable from a field that was never sent. */
@@ -3282,21 +3303,42 @@ export default function StaffDashboard() {
                                                 row of photos is not tabular data, and a
                                                 horizontal scroller is a second axis of
                                                 scrolling at 320px (WCAG 1.4.10). */}
-                                            {selectedRequest.media_urls && selectedRequest.media_urls.length > 0 && (
-                                                <div className="flex flex-wrap gap-2 pb-2 mb-4">
-                                                    {selectedRequest.media_urls.map((url, i) => (
-                                                        <button
-                                                            key={i}
-                                                            type="button"
-                                                            onClick={() => setLightboxUrl(url)}
-                                                            aria-label={`Open photo ${i + 1} of ${selectedRequest.media_urls!.length} full size`}
-                                                            className="rounded-lg overflow-hidden ring-1 ring-white/10 hover:opacity-80 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 p-0"
-                                                        >
-                                                            <img src={url} alt="" className="w-28 h-20 object-cover block" />
-                                                        </button>
-                                                    ))}
+                                            {selectedRequest.media_urls && selectedRequest.media_urls.length > 0 && (() => {
+                                                // AI markers read from each file's own C2PA / IPTC
+                                                // metadata at upload. Staff only.
+                                                const markers = photoMarkers(auditLog.find(e => e.action === 'submitted')?.extra_data);
+                                                return (
+                                                <div className="flex flex-wrap items-start gap-2 pb-2 mb-4">
+                                                    {selectedRequest.media_urls.map((url, i) => {
+                                                        const marker = markers.find(m => m.photo === i + 1);
+                                                        const text = marker ? photoMarkerText(marker) : null;
+                                                        return (
+                                                        <div key={i} className="w-32">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setLightboxUrl(url)}
+                                                                aria-label={`Open photo ${i + 1} of ${selectedRequest.media_urls!.length} full size`}
+                                                                className={`relative rounded-lg overflow-hidden ring-1 ${text ? 'ring-violet-400/60' : 'ring-white/10'} hover:opacity-80 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-800 p-0 block`}
+                                                            >
+                                                                <img src={url} alt="" className="w-32 h-24 object-cover block" />
+                                                                {text && (
+                                                                    <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-violet-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow">
+                                                                        <Sparkles className="w-3 h-3" aria-hidden="true" />AI
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                            {text && (
+                                                                <div className="mt-1.5 leading-tight">
+                                                                    <p className="text-[11px] font-medium text-violet-200">{text.headline}</p>
+                                                                    <p className="mt-0.5 text-[10px] text-white/60">{text.detail}</p>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        );
+                                                    })}
                                                 </div>
-                                            )}
+                                                );
+                                            })()}
 
                                             {/* Photos the automatic blur could not clear. They are
                                                 held out of media_urls entirely, so nothing public
@@ -4029,7 +4071,12 @@ export default function StaffDashboard() {
                                                             } else if (entry.action === 'staff_assigned') {
                                                                 actionConfig = { color: 'bg-indigo-500', text: entry.new_value ? `Assigned to ${entry.new_value}` : 'Unassigned' };
                                                             } else if (entry.action === 'comment_added') {
-                                                                actionConfig = { color: 'bg-teal-500', text: 'Comment added' };
+                                                                const taggedNames = [
+                                                                    ...(entry.extra_data?.tagged_departments || []),
+                                                                    ...(entry.extra_data?.tagged_users || [])
+                                                                        .map(name => { const u = users.find(x => x.username === name); return u?.full_name || name; }),
+                                                                ];
+                                                                actionConfig = { color: 'bg-teal-500', text: taggedNames.length ? `Comment added · tagged ${taggedNames.join(', ')}` : 'Comment added' };
                                                             } else if (entry.action === 'ai_analyzed') {
                                                                 actionConfig = {
                                                                     color: 'bg-violet-500',
@@ -4177,15 +4224,39 @@ export default function StaffDashboard() {
                                                             : <><Globe className="w-3 h-3" aria-hidden="true" />Public · emailed to the reporter</>}
                                                     </p>
                                                 </div>
+                                                {(() => {
+                                                    // Tagging someone outside the request's department
+                                                    // lets them open it. Say so before it is sent.
+                                                    if (commentVisibility !== 'internal') return null;
+                                                    const deptId = selectedRequest.assigned_department_id;
+                                                    const outside = liveTags(newComment, commentTags).filter(t => {
+                                                        if (t.kind === 'department') return t.id !== deptId;
+                                                        const u = users.find(x => x.id === t.id);
+                                                        if (!u || u.role === 'admin' || u.username === selectedRequest.assigned_to) return false;
+                                                        return deptId != null && !(u.departments || []).some(d => d.id === deptId);
+                                                    });
+                                                    if (outside.length === 0) return null;
+                                                    const names = outside.map(t => t.label);
+                                                    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+                                                    return (
+                                                        <div role="status" className="mx-3.5 mt-3 flex items-start gap-2 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-xs text-sky-100 animate-fade-in-up">
+                                                            <Eye className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                                                            <span>{list} will be able to open this request.</span>
+                                                        </div>
+                                                    );
+                                                })()}
                                                 <div className="p-3.5 flex gap-2">
-                                                    <input
-                                                        type="text"
-                                                        placeholder={commentVisibility === 'internal' ? 'Add internal note...' : 'Reply to reporter...'}
-                                                        aria-label={commentVisibility === 'internal' ? 'Add internal note' : 'Reply to reporter'}
+                                                    <MentionInput
+                                                        placeholder={commentVisibility === 'internal' ? 'Add internal note... @ to tag' : 'Reply to reporter...'}
+                                                        ariaLabel={commentVisibility === 'internal' ? 'Add internal note' : 'Reply to reporter'}
                                                         value={newComment}
-                                                        onChange={(e) => setNewComment(e.target.value)}
-                                                        onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleAddComment()}
-                                                        className="flex-1 min-w-0 rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm px-3.5 py-2.5 placeholder:text-white/40 transition-all focus:outline-none focus:border-primary-400/50 focus:bg-white/[0.06] focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]"
+                                                        onChange={setNewComment}
+                                                        tags={commentTags}
+                                                        onTagsChange={setCommentTags}
+                                                        enabled={commentVisibility === 'internal'}
+                                                        options={mentionOptions}
+                                                        onSubmit={handleAddComment}
+                                                        className="w-full rounded-xl bg-white/[0.04] border border-white/10 text-white text-sm px-3.5 py-2.5 placeholder:text-white/40 transition-all focus:outline-none focus:border-primary-400/50 focus:bg-white/[0.06] focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]"
                                                     />
                                                     <button
                                                         onClick={handleAddComment}

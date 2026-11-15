@@ -62,7 +62,9 @@ async def test_internal_note_goes_to_the_department_and_assignee(queued):
         5, RequestCommentCreate(content="Needs a second crew", visibility="internal"),
         db=_DB(), current_user=_clerk())
     staff = [c for c in queued if c[0] == "notify_staff_of_activity"]
-    assert staff == [("notify_staff_of_activity", (5, "comments"), {"actor": "clerk", "audience": "department"})]
+    assert staff == [("notify_staff_of_activity", (5, "comments"),
+                      {"actor": "clerk", "audience": "department",
+                       "tagged_user_ids": [], "tagged_department_ids": []})]
     assert "send_comment_notification_task" not in [c[0] for c in queued]
 
 

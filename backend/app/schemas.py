@@ -1152,6 +1152,10 @@ class MapLayerAdminResponse(MapLayerResponse):
 class RequestCommentCreate(BaseModel):
     content: str = Field(..., min_length=1, description="Comment content")
     visibility: CommentVisibility = CommentVisibility.internal
+    # People and departments tagged with @ in an internal note. They are
+    # emailed, and can open the request even outside its department.
+    mention_user_ids: List[int] = Field(default_factory=list, max_length=20)
+    mention_department_ids: List[int] = Field(default_factory=list, max_length=20)
 
 
 class RequestCommentResponse(BaseModel):

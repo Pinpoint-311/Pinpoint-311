@@ -129,7 +129,8 @@ async def _evict_over_cap(db) -> int:
 
 
 async def mint(db, *, verdict: str, media: Optional[str] = None,
-               reason: str = "", faces: int = 0, plates: int = 0) -> str:
+               reason: str = "", faces: int = 0, plates: int = 0,
+               provenance: Optional[dict] = None) -> str:
     """Store a screening result and return the handle that names it.
 
     `media` must already be redacted, and must be None for anything the caller
@@ -139,8 +140,10 @@ async def mint(db, *, verdict: str, media: Optional[str] = None,
 
     await _evict_over_cap(db)
 
+    from app.db import schema_features
+
     token = new_token()
-    db.add(ScreenedPhoto(
+    row = ScreenedPhoto(
         token=token,
         verdict=verdict,
         reason=reason or "",
@@ -148,7 +151,12 @@ async def mint(db, *, verdict: str, media: Optional[str] = None,
         faces=faces,
         plates=plates,
         expires_at=_now() + timedelta(minutes=HANDLE_TTL_MINUTES),
-    ))
+    )
+    # The column arrives with an additive migration; until it runs, the
+    # marker is dropped rather than the photo.
+    if provenance and await schema_features.has(db, "screened_photos", "provenance"):
+        row.provenance = provenance
+    db.add(row)
     await db.flush()
     return HANDLE_PREFIX + token
 
@@ -156,14 +164,15 @@ async def mint(db, *, verdict: str, media: Optional[str] = None,
 class _Taken:
     """The columns of a redeemed row, detached from the session it came from."""
 
-    __slots__ = ("verdict", "media", "reason", "faces", "plates", "expires_at")
+    __slots__ = ("verdict", "media", "reason", "faces", "plates", "provenance", "expires_at")
 
-    def __init__(self, verdict, media, reason, faces, plates, expires_at):
+    def __init__(self, verdict, media, reason, faces, plates, expires_at, provenance=None):
         self.verdict = verdict
         self.media = media
         self.reason = reason
         self.faces = faces
         self.plates = plates
+        self.provenance = provenance
         self.expires_at = expires_at
 
 
@@ -183,18 +192,21 @@ async def _take(db, token: str):
     """
     from sqlalchemy import delete
 
+    from app.db import schema_features
     from app.models import ScreenedPhoto
 
+    with_provenance = await schema_features.has(db, "screened_photos", "provenance")
+    columns = [ScreenedPhoto.verdict, ScreenedPhoto.media, ScreenedPhoto.reason,
+               ScreenedPhoto.faces, ScreenedPhoto.plates, ScreenedPhoto.expires_at]
+    if with_provenance:
+        columns.append(ScreenedPhoto.provenance)
     row = (await db.execute(
-        delete(ScreenedPhoto)
-        .where(ScreenedPhoto.token == token)
-        .returning(ScreenedPhoto.verdict, ScreenedPhoto.media, ScreenedPhoto.reason,
-                   ScreenedPhoto.faces, ScreenedPhoto.plates, ScreenedPhoto.expires_at)
+        delete(ScreenedPhoto).where(ScreenedPhoto.token == token).returning(*columns)
     )).first()
     if row is None:
         return None
 
-    taken = _Taken(*row)
+    taken = _Taken(*row[:6], provenance=row[6] if with_provenance else None)
     expires_at = taken.expires_at
     if expires_at is not None and expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
@@ -231,6 +243,9 @@ class ResolvedMedia:
         self.blocked_handles: List[str] = []
         self.faces: int = 0
         self.plates: int = 0
+        # (index in the original list, marker) for screened photos that
+        # carried an AI marker (photo_provenance).
+        self.markers: List[Tuple[int, dict]] = []
         self.length: int = 0
 
 
@@ -283,6 +298,9 @@ async def resolve(db, media: Optional[List[Any]]) -> ResolvedMedia:
             continue
 
         out.screened.append((index, row.media))
+        provenance = getattr(row, "provenance", None)
+        if provenance:
+            out.markers.append((index, provenance))
         out.faces += row.faces or 0
         out.plates += row.plates or 0
 

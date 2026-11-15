@@ -328,6 +328,10 @@ export interface AuditLogEntry {
     extra_data: {
         substatus?: string;
         completion_message?: string;
+        tagged_users?: string[];
+        tagged_departments?: string[];
+        photo_ai_markers?: unknown[];
+        [key: string]: unknown;
     } | null;
 }
 

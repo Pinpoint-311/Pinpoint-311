@@ -50,6 +50,18 @@ async def department_scope_filters(db: AsyncSession, current_user: User) -> Sequ
     ]
     if my_dept_ids:
         scope.append(ServiceRequest.assigned_department_id.in_(my_dept_ids))
+
+    # Tagged on it in an internal note, by name or through a department.
+    # Skipped until the migration that creates the table has run.
+    from app.db import schema_features
+    from app.models import RequestAccessGrant
+    if not await schema_features.has(db, "request_access_grants"):
+        return (or_(*scope),)
+    tagged = RequestAccessGrant.user_id == current_user.id
+    if my_dept_ids:
+        tagged = or_(tagged, RequestAccessGrant.department_id.in_(my_dept_ids))
+    scope.append(ServiceRequest.id.in_(
+        select(RequestAccessGrant.service_request_id).where(tagged)))
     return (or_(*scope),)
 
 

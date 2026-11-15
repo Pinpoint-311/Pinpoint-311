@@ -884,11 +884,17 @@ class ApiClient {
     async createComment(
         requestId: number,
         content: string,
-        visibility: 'internal' | 'external' = 'internal'
+        visibility: 'internal' | 'external' = 'internal',
+        tags: { userIds?: number[]; departmentIds?: number[] } = {}
     ): Promise<RequestComment> {
         return this.request<RequestComment>(`/requests/${requestId}/comments`, {
             method: 'POST',
-            body: JSON.stringify({ content, visibility }),
+            body: JSON.stringify({
+                content,
+                visibility,
+                mention_user_ids: tags.userIds || [],
+                mention_department_ids: tags.departmentIds || [],
+            }),
         });
     }
 
