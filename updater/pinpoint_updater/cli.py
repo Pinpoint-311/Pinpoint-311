@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Optional
@@ -91,7 +92,52 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("instance")
 
     sub.add_parser("poll", help="process pending requests from the request source (systemd timer entry point)")
+
+    d = sub.add_parser("detect", help="read a running instance's compose labels; prints what add-instance would record")
+    d.add_argument("dir", type=Path)
+    ai = sub.add_parser("add-instance", help="detect an instance and add it to the config (dry run without --write)")
+    ai.add_argument("dir", type=Path)
+    ai.add_argument("--name", help="instance name (default: the directory name)")
+    ai.add_argument("--token-file", help="console token file for this instance, relative to its dir or absolute")
+    ai.add_argument("--write", action="store_true", help="write the config and systemd drop-in (needs root)")
+    sub.add_parser("doctor", help="check the config, cosign, each instance and the timer")
     return p
+
+
+def _setup_command(args) -> int:
+    """detect / add-instance / doctor: they run before a config exists."""
+    from pinpoint_updater import onboarding
+    if args.command == "doctor":
+        checks = onboarding.doctor(args.config)
+        if args.json:
+            print(json.dumps([c.__dict__ for c in checks], indent=2))
+        else:
+            for c in checks:
+                print(f"  {'ok  ' if c.ok else 'FAIL'}  {c.name}: {c.detail}")
+        return exitcodes.OK if all(c.ok for c in checks) else exitcodes.REFUSED
+    try:
+        found = onboarding.detect(args.dir)
+    except (onboarding.DetectError, OSError, subprocess.SubprocessError) as exc:
+        print(f"pinpoint-updater: {exc}", file=sys.stderr)
+        return exitcodes.USAGE
+    if args.command == "detect":
+        print(json.dumps(found.as_dict(), indent=2))
+        return exitcodes.OK
+    if args.name:
+        found.name = args.name
+    existing = args.config.read_text() if args.config.exists() else None
+    try:
+        text, cfg = onboarding.merge(existing, found, token_file=args.token_file)
+    except ConfigError as exc:
+        print(f"pinpoint-updater: {exc}", file=sys.stderr)
+        return exitcodes.USAGE
+    dropin = onboarding.dropin_text(cfg)
+    if not args.write:
+        print(f"# would write {args.config}:\n{text}\n# would write {onboarding.DROPIN_PATH}:\n{dropin}")
+        return exitcodes.OK
+    onboarding.write_files(args.config, text, dropin)
+    print(f"added instance {found.name!r} ({found.instance['project']}) to {args.config}")
+    return exitcodes.OK
 
 
 def _out(args, payload: dict, human: Callable[[], None]) -> None:
@@ -124,6 +170,9 @@ def main(argv: Optional[list[str]] = None, hooks: Optional[Hooks] = None) -> int
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return exitcodes.USAGE if exc.code not in (0, None) else exitcodes.OK
+
+    if args.command in ("detect", "add-instance", "doctor"):
+        return _setup_command(args)
 
     if args.insecure_skip_verify:
         if os.environ.get(ALLOW_INSECURE_ENV) != "1":

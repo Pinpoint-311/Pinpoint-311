@@ -1,6 +1,6 @@
 # pinpoint-updater
 
-The host-side updater for self-hosted Pinpoint 311 instances (Phase 2 of
+The host-side updater for self-hosted Pinpoint 311 instances (design:
 [docs/design/secure-upgrades.md](../docs/design/secure-upgrades.md)). It is the
 only component on a town server that pulls images and restarts an instance's
 containers. It runs as a systemd unit with no listening port, and it moves
@@ -32,36 +32,69 @@ Each upgrade runs these steps under a per-instance lock:
 
 ## Install
 
+From a checkout of a tagged release, on the town's server:
+
 ```bash
-# 1. a dedicated user whose only privilege is the docker group
-sudo useradd --system --home /var/lib/pinpoint-updater --shell /usr/sbin/nologin pinpoint-updater
-sudo usermod -aG docker pinpoint-updater
-
-# 2. the package (Python ≥ 3.11) and cosign
-sudo python3 -m venv /opt/pinpoint-updater/venv
-sudo /opt/pinpoint-updater/venv/bin/pip install /path/to/Pinpoint-311/updater
-sudo cp /path/to/Pinpoint-311/updater/README.md /opt/pinpoint-updater/
-# cosign: install a pinned release binary from github.com/sigstore/cosign/releases
-# and check its checksum, e.g. into /usr/local/bin/cosign
-
-# 3. configuration
-sudo install -d -m 0750 -o root -g pinpoint-updater /etc/pinpoint-updater
-sudo install -m 0640 -o root -g pinpoint-updater deploy/instances.example.yml /etc/pinpoint-updater/instances.yml
-sudo -e /etc/pinpoint-updater/instances.yml
-
-# 4. each managed instance directory must be writable by the updater
-#    (it writes release.lock and .pinpoint-updater.lock there, nothing else)
-sudo setfacl -m u:pinpoint-updater:rwx /srv/pinpoint/springfield
-sudo setfacl -m u:pinpoint-updater:rw  /srv/pinpoint/springfield/release.lock
-
-# 5. systemd: edit ReadWritePaths= to list every instance dir, then
-sudo cp deploy/pinpoint-updater.service deploy/pinpoint-updater.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now pinpoint-updater.timer
+sudo updater/install.sh --instance /srv/pinpoint/springfield
 ```
 
-The updater refuses to act on an instance until its `release.lock` and env
-file exist. Phase 1's rollout writes the first lock (see the design doc).
+It checks the host, prints exactly what it will do, and asks before doing
+anything (`--dry-run` stops after the plan; `--yes` skips the question). Then it:
+
+1. installs **cosign v2.6.5** to `/usr/local/bin`, refusing it unless the
+   download matches the SHA-256 pinned in the script;
+2. creates the `pinpoint-updater` system user (no login, no home), whose only
+   privilege is the `docker` group;
+3. installs the updater into its own virtualenv under `/opt/pinpoint-updater`,
+   with every dependency from [`requirements.lock`](requirements.lock) checked
+   by hash (`--require-hashes`) and nothing else fetched;
+4. **detects the instance from its running containers**: compose project,
+   compose files, env file and loopback ports. No YAML to write;
+5. gives the updater user write access to that instance directory and its
+   `release.lock` and read access to its env and compose files (ACLs), plus
+   traverse access on the parent directories that need it, and lists each one
+   in the plan first;
+6. asks for the console token (Admin Console → Version Control → *Updater
+   connection* → *Create token*), or takes `--token-file`; it is stored next to
+   the instance, mode 600, owned by the updater user. Skip it to upgrade from
+   the command line only;
+7. writes `/etc/pinpoint-updater/instances.yml` and a systemd drop-in that lets
+   the sandboxed service write only to the instance directories, installs the
+   unit and the one-minute timer, and enables it;
+8. runs `pinpoint-updater doctor`.
+
+Re-run it to update the updater or to add another instance (`--instance`
+again; other instances in the config are left alone). Remove it with
+`sudo updater/install.sh --uninstall` (add `--purge` to delete the config and
+logs). Running instances are never touched by installing or removing it.
+
+Requirements: Linux with systemd, Docker, Python 3.11+ with `venv`, and `acl`
+(`apt install python3-venv acl` on Debian and Ubuntu). The instance must already
+run from release images with a `release.lock` ([docs/RELEASES.md](../docs/RELEASES.md)),
+use one env file besides `release.lock`, and publish its backend and frontend
+ports on `127.0.0.1`.
+
+### Checking it
+
+```bash
+sudo -u pinpoint-updater pinpoint-updater doctor
+```
+
+reports, check by check: the config, cosign, the trust policy, each instance's
+files, health, token permissions and writable directory, the timer, and
+whether the systemd drop-in matches the config.
+
+<details>
+<summary>What the installer runs, for review or a manual install</summary>
+
+`pinpoint-updater detect DIR` prints what it would record about an instance;
+`pinpoint-updater add-instance DIR [--token-file F]` shows the resulting
+`instances.yml` and drop-in, and writes them with `--write`. The rest is in
+[`install.sh`](install.sh), which is short and commented; the systemd unit and
+timer are in [`deploy/`](deploy/), and a hand-written config can start from
+[`deploy/instances.example.yml`](deploy/instances.example.yml).
+
+</details>
 
 ## Usage
 
@@ -173,7 +206,7 @@ masked in every log line and report.
   why it is small, has no network listener, runs under a strict systemd
   sandbox, and only reads its config and credentials from root-owned files.
 
-## The console channel (Phase 3)
+## The console channel
 
 With `token_file` (and usually `api_url`) set on an instance, `poll` talks to
 that instance's backend over loopback (`/api/internal/updater/*`,

@@ -278,8 +278,10 @@ runs them from signed digests.
 
 ## Connecting the host updater
 
-Once a stack runs from images and the updater is installed
-([updater/README.md](../updater/README.md)), connect it to the instance's
+`sudo updater/install.sh --instance DIR` installs the updater and connects
+it in one step: it asks for the token below and does steps 2 to 4 itself
+([updater/README.md](../updater/README.md)). To connect an instance by hand,
+or one added before the installer existed, connect it to the instance's
 console so admins can request, approve and watch upgrades there
 ([design, section 4](design/secure-upgrades.md#4-in-the-app)).
 

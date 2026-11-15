@@ -7,8 +7,9 @@
 #
 # The updater needs the Docker socket, which is root-equivalent: membership of
 # the docker group is the one privilege this unit grants. Everything else is
-# locked down. List every managed instance directory in ReadWritePaths (the
-# updater writes release.lock and its per-instance flock there, nothing else).
+# locked down. Instance directories are writable through the generated
+# drop-in (the updater writes release.lock and its per-instance flock there,
+# nothing else).
 
 [Unit]
 Description=Pinpoint 311 host updater (one pass)
@@ -35,12 +36,11 @@ TimeoutStartSec=2h
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-# Read-only by default, in case instance dirs live under /home; list every
-# managed instance directory below, one line each.
+# Read-only by default, in case instance dirs live under /home. Each managed
+# instance directory is added by pinpoint-updater.service.d/instances.conf,
+# which install.sh / `pinpoint-updater add-instance` generate from instances.yml.
 ProtectHome=read-only
 ReadWritePaths=/var/log/pinpoint-updater /var/lib/pinpoint-updater
-ReadWritePaths=/srv/pinpoint/springfield
-# ReadWritePaths=/srv/pinpoint/<other-instance>
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
