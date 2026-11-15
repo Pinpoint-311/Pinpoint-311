@@ -408,3 +408,36 @@ def test_the_migration_matches_the_model():
     import re
     assert "op.execute" not in text and not re.search(r"\bUPDATE\s+\w+\s+SET\b", text, re.I)
     assert "token_version" in User.__table__.columns
+
+
+async def _auth0_config(db):
+    return {"domain": "town.us.auth0.com", "client_id": "abc", "client_secret": "s"}
+
+
+@pytest.mark.parametrize("provider", ["entra", "okta", "oidc"])
+async def test_signing_out_of_another_provider_never_goes_to_auth0(maker, monkeypatch, provider):
+    """Auth0 settings left over from before a switch to Microsoft sent staff to
+    an Auth0 page on sign-out."""
+    async def active():
+        return provider
+    monkeypatch.setattr(auth_api.Auth0Service, "_active_provider", staticmethod(active))
+    monkeypatch.setattr(auth_api.Auth0Service, "get_config", staticmethod(_auth0_config))
+    uid = await _user(maker)
+    token = await _token_for(maker, uid)
+    async with maker() as db:
+        me = await auth_core.get_current_user(token=token, db=db)
+        out = await auth_api.logout(request=_req(token), current_user=me, db=db, return_to="https://town.gov")
+    assert out == {"logout_url": "https://town.gov"}
+
+
+async def test_an_auth0_town_still_signs_out_of_auth0(maker, monkeypatch):
+    async def active():
+        return "auth0"
+    monkeypatch.setattr(auth_api.Auth0Service, "_active_provider", staticmethod(active))
+    monkeypatch.setattr(auth_api.Auth0Service, "get_config", staticmethod(_auth0_config))
+    uid = await _user(maker)
+    token = await _token_for(maker, uid)
+    async with maker() as db:
+        me = await auth_core.get_current_user(token=token, db=db)
+        out = await auth_api.logout(request=_req(token), current_user=me, db=db, return_to="https://town.gov")
+    assert out["logout_url"].startswith("https://town.us.auth0.com/v2/logout?")

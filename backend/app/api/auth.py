@@ -879,7 +879,15 @@ async def logout(
     
     logger.info(f"User logged out: {current_user.username} from {ip_address}")
     
-    # Get Auth0 logout URL
+    # Auth0's own sign-out only when Auth0 is the provider in use. The Auth0
+    # settings outlive a switch to Microsoft (or Okta, or another OIDC
+    # provider), and reading them regardless sent Microsoft-signed-in staff to
+    # an Auth0 page on sign-out. For the others, signing out of Pinpoint is
+    # enough: the session above is revoked, and the sign-in page offers
+    # Microsoft's account picker. Signing them out of Microsoft itself would
+    # also end their Outlook and Teams sessions in that browser.
+    if await Auth0Service._active_provider() != "auth0":
+        return {"logout_url": return_to}
     config = await Auth0Service.get_config(db)
     if not config:
         # If Auth0 not configured, just return the return_to URL
