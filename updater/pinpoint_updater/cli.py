@@ -112,8 +112,10 @@ def _setup_command(args) -> int:
         if args.json:
             print(json.dumps([c.__dict__ for c in checks], indent=2))
         else:
+            color = sys.stdout.isatty()
             for c in checks:
-                print(f"  {'ok  ' if c.ok else 'FAIL'}  {c.name}: {c.detail}")
+                mark = ("\033[32mok\033[0m  " if c.ok else "\033[31mFAIL\033[0m") if color else ("ok  " if c.ok else "FAIL")
+                print(f"  {mark}  {c.name}: {c.detail}")
         return exitcodes.OK if all(c.ok for c in checks) else exitcodes.REFUSED
     try:
         found = onboarding.detect(args.dir)

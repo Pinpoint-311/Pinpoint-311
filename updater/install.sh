@@ -231,7 +231,7 @@ for d in "${INSTANCES[@]}"; do
     token_arg=(--token-file updater.token)
   fi
   name_arg=(); [[ -n "$NAME" ]] && name_arg=(--name "$NAME")
-  "$PREFIX/venv/bin/pinpoint-updater" --config "$CONFIG" add-instance "$d" --write "${name_arg[@]}" "${token_arg[@]}"
+  "$PREFIX/venv/bin/pinpoint-updater" --config "$CONFIG" add-instance "$d" --write "${name_arg[@]}" "${token_arg[@]}" >/dev/null
   # It reads the env file and compose files the instance uses.
   "$PREFIX/venv/bin/python" - "$CONFIG" "$d" <<'PY' | while read -r f; do setfacl -m "u:$SERVICE_USER:r" "$f"; done
 import sys, yaml
