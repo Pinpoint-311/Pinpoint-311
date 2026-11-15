@@ -63,8 +63,7 @@ deploy time. `config.example.json` and `example/*.geojson` describe a
    time travels as its handle when the front-door member files it, as the
    redacted copy that check returned otherwise; with neither, the portal
    resends it (409 `stale_photo_handles`). Never retried.
-6. **Done.** The portal's confirmation, saying who has the report ("*Mercer
-   County* has your report"). The hub keeps only `service_request_id → member`.
+6. **Done.** The portal's confirmation, saying who has the report ("*Example County* has your report"). The hub keeps only `service_request_id → member`.
 7. **Track.** `GET /api/open311/v2/public/requests` merges every member's
    public list, except members whose partner sharing is off. A request's
    detail, comments (read and post) and history are relayed to the member that

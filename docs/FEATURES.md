@@ -11,13 +11,14 @@ version and the diagrams; settings are in [CONFIGURATION.md](CONFIGURATION.md).
 - [Open311 API](#open311-api)
 - [Research Lab](#research-lab)
 - [Records and retention](#records-and-retention)
+- [Regional front door](#regional-front-door)
 
 ## Resident portal
 
 Served at `/`.
 
-- **Report without an account.** Pick a category, drop a map pin or type an address, describe the problem, and attach up to three photos.
-- **Track a report** through a private link. Residents who give an email address or phone number also get email and text updates.
+- **Report without an account.** Pick a category, drop a map pin or type an address, describe the problem, and attach up to three photos, picked or dragged onto the form.
+- **Track a report** through a private link, which opens the report with its photos, staff replies and history. Residents who give an email address or phone number also get email and text updates.
 - **Public map and list** of community reports, with personal details removed. When the Unlisted Reports module is on, residents can keep their own report off the public map. Unlisted reports, reports in a hidden category, and archived reports (archived by staff, or aged out by the town's public archival setting) are left out of the public map, the public list and Open311 `GET requests`. All of them still open from their tracking link.
 - **More than 100 languages.** The interface, categories, and resident-submitted text are translated through the configured translation provider, within the town's daily and monthly translation budget. Over the budget, residents see the original text instead of an error.
 - **Emergency notices.** A one-time non-emergency notice and a persistent "call 911 for emergencies" banner. Each acknowledgment is recorded.
@@ -30,6 +31,7 @@ Served at `/`.
   - Faces come from the town's cloud provider (Google Cloud Vision, AWS Rekognition or Azure AI). If it cannot answer, the YuNet face model on the server takes over (or the older OpenCV Haar cascades). If neither can check the photo, it is withheld.
   - Plates come from a YOLOv9 plate model that runs inside the backend (ONNX). The older text-based heuristic is still available.
   - A photo that cannot be checked or blurred is **withheld for staff review**, never published. Staff release or discard it from the held-photo queue.
+  - **AI marker (staff only).** When an uploaded image carries an AI label written by the tool that made or edited it (a Content Credentials manifest or IPTC `digitalSourceType` metadata), it is read before the metadata is stripped. Staff see "Possibly AI-generated" or "Possibly AI-altered", with the tool's name when the file gives one, under that photo. It never blocks a report and is never shown to residents. A photo without a label proves nothing: screenshots, re-saves and many tools leave none.
   - The model files are downloaded by each town; Pinpoint does not bundle them. Install steps, measurements and the open license question about the plate model's weights: [PHOTO_REDACTION_MODELS.md](PHOTO_REDACTION_MODELS.md).
 
 > [!NOTE]
@@ -39,14 +41,17 @@ Served at `/`.
 
 Served at `/staff`.
 
-- **One queue** with list, map, and detail views, and filters by status, priority, department, category, and date. Non-admin staff see reports routed to their departments, reports assigned to them, and unrouted reports that still need triage.
-- **Working a report.** Internal notes, public comments, assignment, and status: open, in progress, or closed as resolved (optionally with a completion photo), no action needed, or referred to a third party. Status changes notify the resident and are mirrored to connected town systems.
+- **One queue** with list, map, and detail views, search, and filters by status, priority, department and category. The list opens on **Assigned to Me**; **My Departments** shows the staff member's departments, each listed separately for someone in more than one; **All Departments** is for admins. Non-admin staff see reports routed to their departments and reports assigned to them, or that they were tagged on.
+- **Every report keeps a department.** Staff move a report to another department rather than to none, and a category the town handles must have one.
+- **Working a report.** Internal notes, public replies, assignment, and status: open, in progress, or closed as resolved (optionally with a completion photo), no action needed, or referred to a third party. Status changes notify the resident and are mirrored to connected town systems.
+- **Who is emailed.** A public reply goes to the resident. An internal note goes to the department's staff and the assignee, never its author. Each person's notification settings apply. Staff emails lead with the event ("You were tagged", "Status: In progress", "Assigned to you").
+- **@-tags.** Typing @ in an internal note picks a person or a department. They are emailed whatever their settings, and can open the report even outside its department; the author is shown who will gain access before sending. Public replies take no tags.
 - **Priority is one number from 1 to 10.** When AI is on, it suggests a priority. Staff accept or change it, and every change is recorded in the audit log.
-- **Triage panel.** Nearby similar reports, proximity to schools, hospitals, and other critical sites, current weather, asset history, and the parcel or zone the report falls in, all computed from your own data without AI. When AI is on, it adds a plain-language summary, a suggested priority, and safety flags. AI never routes, assigns, or closes a report.
-- **Manual intake.** Log a report taken by phone, email, in person, or another channel. It runs through the same routing, notifications, triage, and connector pushes as a resident submission, and the channel is recorded. Blank optional fields stay blank; no placeholder contact details are invented.
+- **Triage panel.** Nearby similar reports, proximity to schools, hospitals, and other critical sites, current weather, asset history, and the parcel or zone the report falls in, all computed from your own data without AI. When AI is on, it adds a plain-language summary, a suggested priority, and safety flags, and the provider and model that wrote them are recorded on the report. AI never routes, assigns, or closes a report. Research packs an admin switches off are not computed for the analysis.
+- **Manual intake.** Log a report taken by phone, email, in person, or another channel. It runs through the same routing, notifications, triage, and connector pushes as a resident submission, and the channel is recorded. Blank optional fields stay blank, and a report with no email shows "No email given". Notes typed at intake become the report's first internal comment.
 - **Resident history (optional module).** Shows a resident's other reports and searches by full email address or full name. Matching uses keyed fingerprints, so encrypted contact fields are never decrypted to search. Results are limited to reports the staff member could already open and show only ID, category, status, and date. Every lookup is audited; if the audit record cannot be written, no results are returned.
 - **Analytics Advisor.** A chat assistant that answers questions about the town's request data. It runs on the configured AI provider and sees aggregated data only, never resident contact details.
-- **Printable work orders** with a QR code, map, location context, and dispatch notes.
+- **Printable work orders** with a QR code, map (printing waits for it to load), location context, the conversation by kind (internal note, public reply, from the resident), **History at this location** (earlier reports nearby: date, description, ID and distance, no AI text), and the analyzing model.
 - **Held-photo review queue** for photos withheld by screening.
 
 ## Admin Console
@@ -90,6 +95,7 @@ GeoReport v2 under `/api/open311/v2`, in JSON and XML.
 
 - **Reads** (`services`, service definitions, `requests`) need no key and show only publicly listed reports.
 - **Submissions** (`POST requests.json`) need an `api_key` the town issues under Setup & Integration > **Open311 API keys**. Keys are stored hashed, can be revoked, have their own rate limit, and every issue and revocation is audited. An admin can allow anonymous submissions instead.
+- **Partner sharing.** Off by default. When the town turns it on, a key marked to read shared reports (a county front door, a regional dashboard) can list the town's public reports. A key without that mark only files reports.
 - An Open311 submission goes through exactly the same intake as the resident portal: location rule, moderation, photo redaction, road rules, routing and the post-save pipeline.
 - Conformance with the spec is tested in `backend/tests/test_open311_spec_conformance.py` and `test_open311_api_keys_and_conformance.py`. The remaining differences are listed in [API.md](API.md#remaining-differences-from-georeport-v2).
 
@@ -107,3 +113,14 @@ chat runs on the same AI provider as triage.
 - When records expire, the town chooses to anonymize them (remove resident details, keep operational counts) or delete them.
 - Legal holds exempt individual records from retention.
 - An administrator can restore soft-deleted reports.
+
+## Regional front door
+
+An optional separate service in [`hub/`](../hub/README.md): one public site for
+a county or region. It serves the normal portal in a location-first mode. The
+resident drops a pin, sees which participating town it falls in, and files with
+that town's own categories; the report goes into that town's own Pinpoint over
+its Open311 API. The front door stores no report contents, and its tracker
+merges the public reports of towns that turned partner sharing on. It has no
+staff side.
+
