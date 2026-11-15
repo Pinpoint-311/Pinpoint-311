@@ -2,8 +2,8 @@ name: Build and Publish Docker Images
 
 # A release is a pushed v* tag. Nothing is pushed to the registry, and nothing
 # is signed, until the same commit has passed the backend tests, the frontend
-# checks and the Trivy gate in this run. An unsigned image cannot be deployed
-# (the orchestrator and the host updater both refuse it), so a red gate means no
+# checks and the Trivy gate in this run. The host updater, and the orchestrator
+# with COSIGN_VERIFY on, refuse an unsigned image, so a red gate means no
 # release rather than a release with a warning.
 #
 # Every third-party action is pinned to a full commit SHA, with the release it

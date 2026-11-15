@@ -191,7 +191,7 @@ AI analysis runs on whichever provider the town configures. Data-residency, rete
 | **Audit** | Acceptance is recorded in the audit log |
 | **Override** | Staff can set priority manually at any time |
 
-Nothing is routed, assigned, closed, or prioritized automatically on the basis of an AI assessment. Routing and assignment are handled by the rules an administrator configures, not by AI.
+Nothing is routed, assigned, or closed on the basis of an AI assessment. When AI is on, its suggested priority applies to a report, and is sent to connected work-order systems, until staff set one; staff can change it at any time and every change is audited. Routing and assignment are handled by the rules an administrator configures, not by AI.
 
 ---
 
@@ -263,8 +263,8 @@ Not yet done: independent screen-reader testing and a third-party audit.
 ## 5. Centralized Hosting (isolation notes)
 
 Self-hosting is the default; centralized hosting is a separate, optional deployment model (see the README and the `centralizedhosting` repository). When used:
-- Each town is a fully isolated instance — its own database, storage, key, and secrets. There are no shared tables and no cross-town data.
-- The control plane handles infrastructure, platform secrets, version rollout, and aggregate metadata only. It never accesses resident data.
+- Each town has its own database, storage, key, and secrets. There are no shared tables and no cross-town data.
+- Towns share the host, the reverse proxy and a container network with the control plane. The control plane can control every town's containers and takes their database backups, so it is trusted with resident data; it does not read it in normal operation.
 - Managed mode is opt-in (`MANAGED_MODE`); with it off, behavior is identical to a standalone deployment.
 
 ---
