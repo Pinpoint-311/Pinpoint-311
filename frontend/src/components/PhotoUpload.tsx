@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useRef } from 'react';
-import { Camera, X, Check, AlertTriangle, Loader2 } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Camera, X, Check, AlertTriangle, Loader2, ImagePlus } from 'lucide-react';
 
 /** Where one attached photo is in the screening pipeline. */
 export type PhotoState = 'uploading' | 'checking' | 'ready' | 'review' | 'blocked' | 'error';
@@ -12,7 +12,7 @@ export interface PhotoStatus {
 
 interface PhotoUploadProps {
     previewUrls: string[];
-    onAdd: (files: FileList) => void;
+    onAdd: (files: FileList | File[]) => void;
     onRemove: (index: number) => void;
     maxPhotos?: number;
     /** Per-photo screening state, positionally aligned with previewUrls.
@@ -152,6 +152,41 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
         e.target.value = '';
     };
 
+    // Photos can also be dragged onto the section. Only images are taken;
+    // anything else dropped here is ignored rather than opened by the browser.
+    // A counter, not a boolean: dragenter/dragleave fire for every child the
+    // pointer crosses, and a boolean flickers off over each thumbnail.
+    const [dragDepth, setDragDepth] = useState(0);
+    const dragging = dragDepth > 0 && !atCap;
+    const carriesFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+    const dropHandlers = {
+        onDragEnter: (e: React.DragEvent) => {
+            if (!carriesFiles(e)) return;
+            e.preventDefault();
+            setDragDepth((d) => d + 1);
+        },
+        onDragOver: (e: React.DragEvent) => {
+            if (!carriesFiles(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = atCap ? 'none' : 'copy';
+        },
+        onDragLeave: (e: React.DragEvent) => {
+            if (!carriesFiles(e)) return;
+            setDragDepth((d) => Math.max(0, d - 1));
+        },
+        onDrop: (e: React.DragEvent) => {
+            if (!carriesFiles(e)) return;
+            e.preventDefault();
+            setDragDepth(0);
+            if (atCap) return;
+            const images = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+            if (images.length > 0) {
+                pendingFocus.current = 'after-add';
+                onAdd(images);
+            }
+        },
+    };
+
     const handleRemove = (idx: number) => {
         pendingFocus.current = idx;
         onRemove(idx);
@@ -173,7 +208,16 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
         .join(' ');
 
     return (
-        <div className="space-y-3">
+        <div
+            {...dropHandlers}
+            className={`relative space-y-3 rounded-2xl transition-colors ${dragging ? 'bg-primary-500/10 ring-2 ring-primary-400/60 ring-offset-4 ring-offset-transparent' : ''}`}
+        >
+            {dragging && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl text-sm font-semibold text-primary-100">
+                    <ImagePlus className="w-5 h-5" />
+                    Drop photos here
+                </div>
+            )}
             {label !== null && (
                 <span className="block text-sm font-medium text-white/70">
                     {label ?? "Photos (optional, max 3)"}
@@ -188,7 +232,7 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
                     : `${count} of ${maxPhotos} photos attached.${atCap ? ' Maximum reached; extra selections are not attached.' : ''}${spoken ? ' ' + spoken : ''}`}
             </p>
 
-            <div className="flex gap-3 flex-wrap">
+            <div className={`flex gap-3 flex-wrap transition-opacity ${dragging ? 'opacity-30' : ''}`}>
                 {previewUrls.map((url, idx) => {
                     const status = statusAt(idx);
                     const label = labelAt(idx);
@@ -253,6 +297,7 @@ export default function PhotoUpload({ previewUrls, onAdd, onRemove, maxPhotos = 
                         >
                             <Camera className="w-6 h-6 text-white/40" aria-hidden="true" />
                             <span className="text-xs text-white/40 mt-1">{"Add Photos"}</span>
+                            <span className="hidden sm:block text-[10px] text-white/30 mt-0.5">or drop here</span>
                         </button>
                         <input
                             ref={inputRef}

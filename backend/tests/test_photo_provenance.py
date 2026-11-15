@@ -89,3 +89,13 @@ def test_markers_are_placed_on_their_photo():
     # Slot 1 was withheld for review, so slot 2 is the second photo shown; 5 is not shown.
     placed = _place_markers(found, {0: "a", 2: "c"})
     assert [p["photo"] for p in placed] == [1, 2, None]
+
+
+def test_current_manifests_name_the_tool_in_claim_generator_info():
+    """C2PA 2.x drops claim_generator; the product is the first name in
+    claim_generator_info. This is how a ChatGPT image came through untitled."""
+    url = IPTC + b"trainedAlgorithmicMedia"
+    raw = (b"\xff\xd8 jumb jumdc2pa claim_generator_info\x81\xa2\x64name\x67ChatGPT"
+           b"\x67version\x631.0 digitalSourceType\x78" + bytes([len(url)]) + url)
+    assert photo_provenance.read_marker(raw)["tool"] == "ChatGPT"
+

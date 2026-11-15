@@ -37,8 +37,10 @@ _MARKERS = {
 }
 
 # Where the tool's name is, when there is one. In a C2PA manifest the claim is
-# CBOR: the key `claim_generator` followed by a text string. In XMP it is the
-# CreatorTool attribute or element.
+# CBOR. Current manifests (C2PA 2.x) name it in `claim_generator_info`, a list
+# of maps whose first `name` is the product; older ones in `claim_generator`,
+# a text string. In XMP it is the CreatorTool attribute or element.
+_GENERATOR_INFO = re.compile(rb"claim_generator_info.{0,8}?\x64name([\x60-\x78])", re.DOTALL)
 _CLAIM_GENERATOR = re.compile(rb"claim_generator(?!_)([\x60-\x78])")
 _CREATOR_TOOL = re.compile(rb"CreatorTool(?:=\"|>)([^\"<]{1,120})")
 _PRINTABLE = re.compile(r"[^\w .,()/+-]")
@@ -58,9 +60,12 @@ def _cbor_text(data: bytes, start: int) -> Optional[str]:
 
 def _tool(data: bytes) -> Optional[str]:
     name = None
-    m = _CLAIM_GENERATOR.search(data)
-    if m:
-        name = _cbor_text(data, m.start(1))
+    for pattern in (_GENERATOR_INFO, _CLAIM_GENERATOR):
+        m = pattern.search(data)
+        if m:
+            name = _cbor_text(data, m.start(1))
+            if name:
+                break
     if not name:
         m = _CREATOR_TOOL.search(data)
         if m:

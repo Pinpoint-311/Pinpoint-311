@@ -389,3 +389,35 @@ describe('renderableSrc', () => {
         expect(document.querySelector('img')).toBeNull();
     });
 });
+
+describe('PhotoUpload drag and drop', () => {
+    const file = (name: string, type: string) => new File(['x'], name, { type });
+    const drop = (target: Element, files: File[]) => {
+        const dataTransfer = { types: ['Files'], files, dropEffect: 'none' };
+        fireEvent.dragEnter(target, { dataTransfer });
+        fireEvent.dragOver(target, { dataTransfer });
+        fireEvent.drop(target, { dataTransfer });
+    };
+
+    it('adds dropped images and ignores other files', () => {
+        const onAdd = vi.fn();
+        render(<PhotoUpload previewUrls={[]} onAdd={onAdd} onRemove={noop} />);
+        const zone = screen.getByRole('button', { name: 'Add photos' }).closest('.space-y-3')!;
+        drop(zone, [file('a.jpg', 'image/jpeg'), file('notes.pdf', 'application/pdf')]);
+        expect(onAdd).toHaveBeenCalledTimes(1);
+        expect((onAdd.mock.calls[0][0] as File[]).map(f => f.name)).toEqual(['a.jpg']);
+    });
+
+    it('shows the drop hint while dragging, and takes nothing at the cap', () => {
+        const onAdd = vi.fn();
+        const { rerender, container } = render(<PhotoUpload previewUrls={[]} onAdd={onAdd} onRemove={noop} />);
+        const zone = container.firstElementChild!;
+        fireEvent.dragEnter(zone, { dataTransfer: { types: ['Files'], files: [] } });
+        expect(screen.getByText('Drop photos here')).toBeTruthy();
+
+        const three = ['data:image/png;base64,AA==', 'data:image/png;base64,AA==', 'data:image/png;base64,AA=='];
+        rerender(<PhotoUpload previewUrls={three} onAdd={onAdd} onRemove={noop} />);
+        drop(zone, [file('b.jpg', 'image/jpeg')]);
+        expect(onAdd).not.toHaveBeenCalled();
+    });
+});

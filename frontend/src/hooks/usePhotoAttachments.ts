@@ -94,7 +94,7 @@ export function usePhotoAttachments({ blockedVerdict = 'refuse' }: PhotoAttachme
         });
     };
 
-    const handlePhotoUpload = (files: FileList) => {
+    const handlePhotoUpload = (files: FileList | File[]) => {
         const remaining = 3 - attachedPhotos.length;
         const chosen = Array.from(files).slice(0, Math.max(0, remaining)); // Max 3 photos
 

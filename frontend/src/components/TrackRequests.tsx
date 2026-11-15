@@ -164,11 +164,28 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
      * public list -- and for one filed on a different device, where
      * localStorage knows nothing about it. Previously either case left the page
      * showing the list with no indication that the link had failed. */
+    /* The list leaves photos out (media_urls is [] there, photo_count says how
+     * many), so a request picked from it is shown at once and then replaced by
+     * its full record. Every way of opening one -- a click, a shared link,
+     * back/forward -- goes through here; a link used to show the list copy and
+     * never the photos. */
+    const showWithDetails = (request: PublicServiceRequest) => {
+        setSelectedRequest(request);
+        api.getPublicRequestDetail(request.service_request_id)
+            .then(full => {
+                setSelectedRequest(prev =>
+                    prev && prev.service_request_id === full.service_request_id ? full : prev);
+            })
+            .catch(err => console.error('Failed to load full request details:', err));
+    };
+
     useEffect(() => {
         if (!initialRequestId) return;
         const known = requests.find(r => r.service_request_id === initialRequestId);
         if (known) {
-            setSelectedRequest(known);
+            if (!selectedRequest || selectedRequest.service_request_id !== known.service_request_id) {
+                showWithDetails(known);
+            }
             return;
         }
         if (isLoading) return;  // the list may still bring it in
@@ -189,7 +206,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
             loadComments(selectedRequest.service_request_id);
             loadAuditLog(selectedRequest.service_request_id);
         }
-    }, [selectedRequest]);
+    }, [selectedRequest?.service_request_id]);
 
     // The lightbox is opened from a button, so a keyboard user is inside it
     // the moment it appears -- Escape has to be a way back out, and closing
@@ -224,7 +241,7 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
             // Parent says to select a specific request
             const request = requests.find(r => r.service_request_id === selectedRequestId);
             if (request && (!selectedRequest || selectedRequest.service_request_id !== selectedRequestId)) {
-                setSelectedRequest(request);
+                showWithDetails(request);
             }
         }
     }, [selectedRequestId, requests]);
@@ -350,22 +367,12 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
         setTimeout(() => setCopiedId(false), 2000);
     };
 
-    const handleSelectRequest = async (request: PublicServiceRequest) => {
-        // Set initial data from list (without media)
-        setSelectedRequest(request);
+    const handleSelectRequest = (request: PublicServiceRequest) => {
+        showWithDetails(request);
         // Notify parent of selection for hash update
         onRequestSelect?.(request.service_request_id);
         // Scroll to top of the page
         window.scrollTo({ top: 0, behavior: 'instant' });
-
-        // Fetch full details with media in background
-        try {
-            const fullDetails = await api.getPublicRequestDetail(request.service_request_id);
-            setSelectedRequest(fullDetails);
-        } catch (err) {
-            console.error('Failed to load full request details:', err);
-            // Keep using list data if detail fetch fails
-        }
     };
 
     const handleBackToList = () => {
