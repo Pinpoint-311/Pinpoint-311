@@ -182,7 +182,7 @@ const gotoQueue = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 // No widen-the-scope helper here, deliberately. The keyboard suite needs one
-// because the queue opens scoped to "My Requests" and its fixtures are
+// because the queue opens scoped to "Assigned to Me" and its fixtures are
 // unassigned; these tests must reach the held photo WITHOUT widening anything,
 // because that is the thing that was broken.
 
@@ -230,7 +230,7 @@ describe('the withheld-photo queue', () => {
 
         expect(banner.getAttribute('aria-pressed')).toBe('true');
         // The held photo is on the CLOSED, UNASSIGNED report. Composing this
-        // filter with the default "My Requests" scope and the "Open" status
+        // filter with the default "Assigned to Me" scope and the "Open" status
         // view -- which is what a tidier implementation does -- showed an empty
         // list under a banner promising two photos, which teaches people to
         // ignore the banner.

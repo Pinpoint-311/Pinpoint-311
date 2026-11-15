@@ -49,6 +49,7 @@ import {
     Lock,
     Globe,
     SlidersHorizontal,
+    ArrowUpDown,
     Target,
     Building2,
     Scale,
@@ -83,6 +84,7 @@ import { isPlaceholderEmail } from '../utils/placeholderEmail';
 import { analyzedByLabel } from '../utils/analyzedBy';
 import { photoMarkerText, photoMarkers } from '../utils/photoMarkers';
 import MentionInput, { liveTags, type MentionOption } from '../components/MentionInput';
+import StaffScopeSwitcher from '../components/StaffScopeSwitcher';
 import { bellAppearance, feedKeysFor, markKeysRead, readIdsFromStorage, readKey, unreadCount } from '../components/activityBell';
 import { bandFor, bandLabel, countByBand } from '../components/priority';
 import PrintWorkOrder from '../components/PrintWorkOrder';
@@ -318,6 +320,8 @@ export default function StaffDashboard() {
     const [filterService, setFilterService] = useState<string | null>(null);
     // Default to the signed-in user's own assigned requests ("My Requests").
     const [filterAssignment, setFilterAssignment] = useState<'all' | 'me' | 'department'>('me');
+    // With "My Departments": one of the user's departments, or null for all of them.
+    const [scopeDepartmentId, setScopeDepartmentId] = useState<number | null>(null);
     /**
      * Show only reports carrying a photo the blur could not clear.
      *
@@ -522,7 +526,9 @@ export default function StaffDashboard() {
         if (filterAssignment === 'me' && user) {
             filtered = filtered.filter(r => r.assigned_to === user.username);
         } else if (filterAssignment === 'department') {
-            if (userDepartmentIds.length > 0) {
+            if (scopeDepartmentId !== null) {
+                filtered = filtered.filter(r => r.assigned_department_id === scopeDepartmentId);
+            } else if (userDepartmentIds.length > 0) {
                 // Show ALL requests assigned to my department
                 filtered = filtered.filter(r =>
                     r.assigned_department_id &&
@@ -553,7 +559,7 @@ export default function StaffDashboard() {
         });
 
         return filtered;
-    }, [allRequests, currentView, searchQuery, filterDepartment, filterService, filterAssignment, filterPhotoReview, user, userDepartmentIds, sortOrder]);
+    }, [allRequests, currentView, searchQuery, filterDepartment, filterService, filterAssignment, scopeDepartmentId, filterPhotoReview, user, userDepartmentIds, sortOrder]);
 
     // Quick stats for the current view
     const quickStats = useMemo(() => {
@@ -573,8 +579,22 @@ export default function StaffDashboard() {
             ).length
             : total;
 
-        return { assignedToMe, inMyDepartment, total };
+        const perDepartment = (user?.departments || []).map(d => ({
+            id: d.id,
+            name: d.name,
+            count: viewRequests.filter(r => r.assigned_department_id === d.id).length,
+        }));
+
+        return { assignedToMe, inMyDepartment, total, perDepartment };
     }, [allRequests, currentView, user, userDepartmentIds]);
+
+    // All Departments is an admin view. Staff only ever receive their own
+    // departments' requests (plus their own assignments), so for them it was a
+    // second name for My Departments.
+    const isAdmin = user?.role === 'admin';
+    useEffect(() => {
+        if (!isAdmin && filterAssignment === 'all') setFilterAssignment('department');
+    }, [isAdmin, filterAssignment]);
 
     // Helper to get effective priority score (checks multiple sources)
     const getEffectivePriority = (r: ServiceRequest): number => {
@@ -1588,7 +1608,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => { setFilterAssignment('department'); setCurrentView('active'); }}
+                                onClick={() => { setFilterAssignment('department'); setScopeDepartmentId(null); setCurrentView('active'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-blue-500/30 hover:border-blue-500/60 cursor-pointer transition-colors">
@@ -1597,7 +1617,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => { setFilterAssignment('all'); setCurrentView('active'); }}
+                                onClick={() => { setFilterAssignment(isAdmin ? 'all' : 'department'); setScopeDepartmentId(null); setCurrentView('active'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-red-500/30 hover:border-red-500/60 cursor-pointer transition-colors">
@@ -1606,7 +1626,7 @@ export default function StaffDashboard() {
                                 </Card>
                             </button>
                             <button
-                                onClick={() => { setFilterAssignment('all'); setCurrentView('in_progress'); }}
+                                onClick={() => { setFilterAssignment(isAdmin ? 'all' : 'department'); setScopeDepartmentId(null); setCurrentView('in_progress'); }}
                                 className="text-left transition-all hover:scale-[1.02] active:scale-[0.98]"
                             >
                                 <Card className="text-center border-amber-500/30 hover:border-amber-500/60 cursor-pointer transition-colors">
@@ -2445,20 +2465,34 @@ export default function StaffDashboard() {
                             {...(listBehindOverlay ? ({ inert: '' } as Record<string, string>) : {})}
                         >
                             {/* List Header with Quick Stats */}
-                            <div className={`border-b border-white/10 transition-[padding] duration-200 motion-reduce:transition-none ${listHeaderCollapsed ? 'px-3 py-2 space-y-2 bg-[#1e1b4b]/80 backdrop-blur-md' : 'p-4 space-y-3'}`}>
-                                <div ref={listHeaderTopRef} className={listHeaderCollapsed ? 'hidden' : 'space-y-3'}>
-                                <div className="flex items-center justify-between">
-                                    <h2 className="text-lg font-semibold text-white">
-                                        {viewName}{' '}
-                                        {/* The visible half of the fix above: the count
-                                            has to exist on the page for a screen reader
-                                            to be able to go back and re-read it, and for
-                                            a sighted user to see the filter did anything
-                                            when the list is scrolled past the fold. */}
-                                        <span className="font-normal text-sm text-white/60 tabular-nums">
-                                            ({isLoading ? '…' : sortedRequests.length})
-                                        </span>
+                            <div className={`border-b border-white/10 transition-[padding] duration-200 motion-reduce:transition-none ${listHeaderCollapsed ? 'px-3 py-2 bg-[#1e1b4b]/80 backdrop-blur-md' : 'p-4'}`}>
+                                <div className={listHeaderCollapsed ? 'space-y-2' : 'rounded-[18px] bg-white/[0.03] border border-white/10 shadow-2xl shadow-black/30 overflow-hidden'}>
+                                <div ref={listHeaderTopRef} className={listHeaderCollapsed ? 'hidden' : ''}>
+                                <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/10 bg-gradient-to-r from-white/[0.05] to-transparent">
+                                    {(() => {
+                                        const tile = currentView === 'in_progress'
+                                            ? { Icon: Clock, cls: 'text-sky-200 from-sky-500/25 to-blue-600/10 border-sky-400/30' }
+                                            : currentView === 'resolved'
+                                                ? { Icon: CheckCircle, cls: 'text-emerald-200 from-emerald-500/25 to-teal-600/10 border-emerald-400/30' }
+                                                : { Icon: AlertCircle, cls: 'text-amber-300 from-amber-500/25 to-amber-600/10 border-amber-400/30' };
+                                        return (
+                                            <span className={`w-9 h-9 shrink-0 rounded-xl inline-flex items-center justify-center bg-gradient-to-br border ${tile.cls}`}>
+                                                <tile.Icon className="w-[18px] h-[18px]" aria-hidden="true" />
+                                            </span>
+                                        );
+                                    })()}
+                                    <h2 className="flex-1 min-w-0 text-base font-semibold text-white truncate">
+                                        {viewName}
+                                        {/* The count is always there for a screen reader to re-read;
+                                            on screen it shows only when search or filters narrow
+                                            the list -- otherwise the selected row already says it. */}
+                                        <span className="sr-only"> ({isLoading ? '…' : sortedRequests.length})</span>
                                     </h2>
+                                    {(searchQuery.trim() || activePanelFilters > 0 || filterPhotoReview) && (
+                                        <span aria-hidden="true" className="min-w-[28px] h-[22px] px-2 rounded-full inline-flex items-center justify-center text-xs font-semibold tabular-nums bg-white/[0.06] text-white/75 border border-white/10">
+                                            {isLoading ? '…' : sortedRequests.length}
+                                        </span>
+                                    )}
                                 </div>
 
                                 {/* The photo-review backlog.
@@ -2470,6 +2504,7 @@ export default function StaffDashboard() {
                                     being told about a queue you cannot open is worse
                                     than not being told. */}
                                 {photosAwaitingReview.length > 0 && (
+                                    <div className="px-3 pt-3">
                                     <button
                                         type="button"
                                         onClick={() => setFilterPhotoReview(v => !v)}
@@ -2491,55 +2526,21 @@ export default function StaffDashboard() {
                                             {filterPhotoReview ? 'Showing all' : 'Show'}
                                         </span>
                                     </button>
+                                    </div>
                                 )}
 
                                 </div>
 
-                                {/* Assignment Filter Buttons - Premium Styling.
-                                    Three mutually exclusive scopes whose selection was
-                                    signalled only by a gradient fill and a ring (WCAG
-                                    1.4.1), with nothing in the markup saying the three
-                                    belonged together or that one of them was chosen
-                                    (4.1.2). aria-pressed on a real toggle button is the
-                                    smallest honest fix; the group wrapper gives the set
-                                    a name, so a screen reader says what these three
-                                    choices are choosing between. */}
-                                <div className="flex gap-2" role="group" aria-label="Filter by assignment">
-                                    <button
-                                        type="button"
-                                        onClick={() => setFilterAssignment("me")}
-                                        aria-pressed={filterAssignment === 'me'}
-                                        className={`flex-1 ${listHeaderCollapsed ? 'px-2 py-2 text-xs' : 'px-2 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm'} rounded-xl font-semibold transition-all ${filterAssignment === 'me'
-                                            ? 'bg-gradient-to-r from-primary-500 to-primary-600 text-white shadow-lg shadow-primary-500/40 ring-2 ring-primary-400/60'
-                                            : 'bg-white/5 border border-white/15 text-white/80 hover:bg-white/10 hover:text-white hover:border-white/25'
-                                            }`}
-                                    >
-                                        My Requests ({quickStats.assignedToMe})
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setFilterAssignment("department")}
-                                        aria-pressed={filterAssignment === 'department'}
-                                        className={`flex-1 ${listHeaderCollapsed ? 'px-2 py-2 text-xs' : 'px-2 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm'} rounded-xl font-semibold transition-all ${filterAssignment === 'department'
-                                            ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white shadow-lg shadow-purple-500/40 ring-2 ring-purple-400/60'
-                                            : 'bg-white/5 border border-white/15 text-white/80 hover:bg-white/10 hover:text-white hover:border-white/25'
-                                            }`}
-                                    >
-                                        My Department ({quickStats.inMyDepartment})
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setFilterAssignment("all")}
-                                        aria-pressed={filterAssignment === 'all'}
-                                        className={`flex-1 ${listHeaderCollapsed ? 'px-2 py-2 text-xs' : 'px-2 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm'} rounded-xl font-semibold transition-all ${filterAssignment === 'all'
-                                            ? 'bg-gradient-to-r from-slate-500 to-slate-600 text-white shadow-lg shadow-slate-500/40 ring-2 ring-slate-400/60'
-                                            : 'bg-white/5 border border-white/15 text-white/80 hover:bg-white/10 hover:text-white hover:border-white/25'
-                                            }`}
-                                    >
-                                        All Requests ({quickStats.total})
-                                    </button>
-                                </div>
+                                <div className={listHeaderCollapsed ? 'space-y-2' : 'p-3 space-y-2.5'}>
 
+                                <StaffScopeSwitcher
+                                    scope={filterAssignment}
+                                    departmentId={scopeDepartmentId}
+                                    onChange={(scope, dept) => { setFilterAssignment(scope); setScopeDepartmentId(dept); }}
+                                    counts={{ me: quickStats.assignedToMe, myDepartments: quickStats.inMyDepartment, all: quickStats.total }}
+                                    departments={quickStats.perDepartment}
+                                    showAll={isAdmin}
+                                />
 
                                 {listHeaderCollapsed && (
                                     <button
@@ -2556,14 +2557,12 @@ export default function StaffDashboard() {
                                     </button>
                                 )}
 
-                                <div ref={listHeaderExtrasRef} className={listHeaderCollapsed ? 'hidden' : 'space-y-3'}>
-                                {/* Search, with the filter toggle beside it. The toggle was an
-                                    icon-only magnifying glass in the far corner of the header --
-                                    hard to find, and a magnifying glass reads as "search", not
-                                    "filters". Here it is labeled, sits where people look when
-                                    narrowing the list, and says how many filters are on. */}
-                                <div className="flex items-stretch gap-2">
-                                <div className="relative flex-1 min-w-0">
+                                <div ref={listHeaderExtrasRef} className={listHeaderCollapsed ? 'hidden' : 'space-y-2.5'}>
+                                {/* Search. The filter toggle used to be an icon-only magnifying
+                                    glass in the far corner -- it read as "search", not "filters".
+                                    It is a labeled button beside the sort below, and says how
+                                    many filters are on. */}
+                                <div className="relative">
                                     {/* z-10: glass-input carries backdrop-filter, so without it
                                         the input paints over this icon and blurs it. */}
                                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 z-10" aria-hidden="true" />
@@ -2573,7 +2572,7 @@ export default function StaffDashboard() {
                                         aria-label="Search requests by ID, description, or address"
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
-                                        className="glass-input pl-10 py-2 text-sm"
+                                        className="glass-input pl-10 py-2.5 text-sm"
                                     />
                                     {searchQuery && (
                                         <button
@@ -2585,6 +2584,19 @@ export default function StaffDashboard() {
                                         </button>
                                     )}
                                 </div>
+
+                                {/* Search by resident: a server lookup over encrypted PII,
+                                    so it is its own audited control rather than part of the
+                                    instant filter above. Only when the module is on. */}
+                                {settings?.modules?.resident_history && (
+                                    <ResidentSearch onOpen={(id) => loadRequestDetail(id)} />
+                                )}
+
+                                {/* Filters and sort side by side. The sort stays a native select
+                                    -- keyboard, screen reader and phone pickers for free -- with
+                                    its label kept for assistive tech and an icon in place of the
+                                    visible one. */}
+                                <div className="flex items-stretch gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setShowFilters(!showFilters)}
@@ -2592,7 +2604,7 @@ export default function StaffDashboard() {
                                     /* Only while the panel exists -- it is unmounted when collapsed. */
                                     aria-controls={showFilters ? 'request-filters' : undefined}
                                     aria-label={activePanelFilters ? `Filters, ${activePanelFilters} active` : 'Filters'}
-                                    className={`shrink-0 inline-flex items-center gap-1.5 px-3 rounded-xl text-sm font-medium border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${showFilters || activePanelFilters
+                                    className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 ${showFilters || activePanelFilters
                                         ? 'bg-primary-500/20 border-primary-400/50 text-white'
                                         : 'bg-white/5 border-white/15 text-white/80 hover:bg-white/10 hover:text-white'}`}
                                 >
@@ -2604,23 +2616,14 @@ export default function StaffDashboard() {
                                         </span>
                                     )}
                                 </button>
-                                </div>
-
-                                {/* Search by resident: a server lookup over encrypted PII,
-                                    so it is its own audited control rather than part of the
-                                    instant filter above. Only when the module is on. */}
-                                {settings?.modules?.resident_history && (
-                                    <ResidentSearch onOpen={(id) => loadRequestDetail(id)} />
-                                )}
-
-                                {/* Sort Order */}
-                                <div>
-                                    <label htmlFor="request-sort-order" className="text-xs text-white/50 mb-1 block">Sort order</label>
+                                <div className="relative flex-1 min-w-0">
+                                    <label htmlFor="request-sort-order" className="sr-only">Sort order</label>
+                                    <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/70 z-10" aria-hidden="true" />
                                     <select
                                         id="request-sort-order"
                                         value={sortOrder}
                                         onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
-                                        className="glass-input text-sm py-2 w-full"
+                                        className="w-full h-full appearance-none rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 pl-9 pr-3 py-2 text-sm font-medium text-white/85 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-300 [&>option]:bg-slate-900"
                                     >
                                         <option value="newest">Newest First</option>
                                         <option value="oldest">Oldest First</option>
@@ -2628,6 +2631,7 @@ export default function StaffDashboard() {
                                         <option value="priority_low">Priority: Low → High</option>
                                         <option value="alpha">Category A → Z</option>
                                     </select>
+                                </div>
                                 </div>
 
                                 {/* Advanced Filters Panel */}
@@ -2700,6 +2704,8 @@ export default function StaffDashboard() {
                                         )}
                                     </div>
                                 )}
+                                </div>
+                                </div>
                                 </div>
                             </div>
 
@@ -3055,7 +3061,12 @@ export default function StaffDashboard() {
                                                 className="flex-1 min-w-0 py-1.5 sm:py-2 px-2 sm:px-3 rounded-lg bg-white/5 border border-white/10 text-white text-xs sm:text-sm focus:border-primary-500/50 focus:ring-1 focus:ring-primary-500/25 transition-all [&>option]:bg-slate-800 [&>option]:text-white"
                                                 aria-label="Assign to department"
                                             >
-                                                <option value="" className="text-white/50">Department...</option>
+                                                {/* No "none" choice: a request always has a department.
+                                                    The placeholder shows only on an old request that
+                                                    never had one, until one is picked. */}
+                                                {selectedRequest.assigned_department_id == null && (
+                                                    <option value="" disabled className="text-white/50">Department...</option>
+                                                )}
                                                 {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                                             </select>
                                             <select

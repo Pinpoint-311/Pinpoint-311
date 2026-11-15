@@ -296,12 +296,13 @@ async def test_unassigning_stores_null(sent, value):
 
 
 @pytest.mark.asyncio
-async def test_a_department_can_be_cleared_with_its_assignee_left_in_place(sent):
-    """No department means anyone may hold it, so the assignee stays."""
+async def test_a_department_cannot_be_cleared(sent):
+    """A routed request keeps a department; clearing it is refused."""
     row = _row(assigned_department_id=1, assigned_to="roads.ann", assigned_department=ROADS)
-    await _put(_db(row), assigned_department_id=None, assigned_to="roads.ann")
-    assert (row.assigned_department_id, row.assigned_to) == (None, "roads.ann")
-    assert row.assigned_department is None
+    with pytest.raises(HTTPException) as err:
+        await _put(_db(row), assigned_department_id=None, assigned_to="roads.ann")
+    assert err.value.status_code == 400
+    assert (row.assigned_department_id, row.assigned_to) == (1, "roads.ann")
 
 
 # ---------------------------------------------------------------------------
@@ -560,13 +561,35 @@ def no_admin_audit(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_an_explicit_null_clears_the_category_department(no_admin_audit):
+async def test_a_town_handled_category_keeps_its_department(no_admin_audit):
     from app.api import services
     from app.schemas import ServiceUpdate
     service = _service_row()
+    with pytest.raises(HTTPException) as err:
+        await services.update_service(service_id=5, service_data=ServiceUpdate(assigned_department_id=None),
+                                      db=_ServiceDB(service), _=ADMIN)
+    assert err.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_a_third_party_category_can_drop_its_department(no_admin_audit):
+    """A third-party category files nothing, so it needs no department."""
+    from app.api import services
+    from app.schemas import ServiceUpdate
+    service = _service_row(routing_mode="third_party")
     await services.update_service(service_id=5, service_data=ServiceUpdate(assigned_department_id=None),
                                   db=_ServiceDB(service), _=ADMIN)
     assert service.assigned_department_id is None
+
+
+@pytest.mark.asyncio
+async def test_an_older_category_without_one_can_still_be_renamed(no_admin_audit):
+    from app.api import services
+    from app.schemas import ServiceUpdate
+    service = _service_row(assigned_department_id=None)
+    await services.update_service(service_id=5, service_data=ServiceUpdate(icon="road"),
+                                  db=_ServiceDB(service), _=ADMIN)
+    assert service.icon == "road"
 
 
 @pytest.mark.asyncio
@@ -600,3 +623,25 @@ async def test_a_category_can_be_moved_to_another_department(no_admin_audit):
     await services.update_service(service_id=5, service_data=ServiceUpdate(assigned_department_id=2),
                                   db=_ServiceDB(service, departments=[ROADS, PARKS]), _=ADMIN)
     assert service.assigned_department_id == 2
+
+
+@pytest.mark.asyncio
+async def test_a_new_town_handled_category_needs_a_department():
+    """New categories used to be saved with no department at all -- the create
+    call ignored it -- so their first reports went into nobody's list."""
+    from app.api import services
+    from app.schemas import ServiceCreate
+
+    class _NoDuplicate:
+        async def execute(self, q):
+            class R:
+                def scalar_one_or_none(self_inner):
+                    return None
+            return R()
+
+    with pytest.raises(HTTPException) as err:
+        await services.create_service(
+            service_data=ServiceCreate(service_code="GRAFFITI", service_name="Graffiti"),
+            db=_NoDuplicate(), _=ADMIN)
+    assert err.value.status_code == 400
+    assert "department" in err.value.detail

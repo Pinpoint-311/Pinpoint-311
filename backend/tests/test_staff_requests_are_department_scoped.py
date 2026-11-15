@@ -43,6 +43,8 @@ pytest.importorskip("fastapi.routing")
 
 from sqlalchemy import create_engine, select, text
 
+from fastapi import HTTPException
+
 from app.api import comments as comments_api
 from app.api import integrations as integrations_api
 from app.api import open311
@@ -501,44 +503,26 @@ class _Update:
 
 
 @pytest.mark.asyncio
-async def test_a_department_can_be_cleared(monkeypatch):
-    """Selecting "Department..." used to return 200 and change nothing.
+async def test_a_department_cannot_be_cleared(monkeypatch):
+    """A routed request keeps a department.
 
-    Every null was skipped, so a misrouted report could never be un-routed and
-    no audit entry was written -- the staffer watched the dropdown snap back
-    with no error to report.
+    Clearing it ("Department...") used to be allowed, and left the report in
+    nobody's list -- staff see only their departments' requests. It is now
+    refused with a message, and nothing changes or is audited.
     """
     monkeypatch.setattr(open311, "enqueue", lambda *a, **k: True)
     row = _Row(assigned_department_id=7)
     db = _Recorder([[row]])
-    await open311.update_request_status(
-        request_id="REQ-1",
-        update_data=_Update(assigned_department_id=None),
-        db=db,
-        current_user=ADMIN,
-    )
-    assert row.assigned_department_id is None
-
-
-@pytest.mark.asyncio
-async def test_clearing_a_department_is_written_to_the_audit_trail(monkeypatch):
-    monkeypatch.setattr(open311, "enqueue", lambda *a, **k: True)
-
-    class _Dept:
-        name = "Parks"
-
-    row = _Row(assigned_department_id=7, assigned_department=_Dept())
-    db = _Recorder([[row]])
-    await open311.update_request_status(
-        request_id="REQ-1",
-        update_data=_Update(assigned_department_id=None),
-        db=db,
-        current_user=ADMIN,
-    )
-    entries = [e for e in db.added if e.action == "department_assigned"]
-    assert entries, "un-routing left no trace"
-    assert entries[0].old_value == "Parks"
-    assert entries[0].new_value is None
+    with pytest.raises(HTTPException) as err:
+        await open311.update_request_status(
+            request_id="REQ-1",
+            update_data=_Update(assigned_department_id=None),
+            db=db,
+            current_user=ADMIN,
+        )
+    assert err.value.status_code == 400
+    assert row.assigned_department_id == 7
+    assert not [e for e in db.added if getattr(e, "action", None) == "department_assigned"]
 
 
 @pytest.mark.asyncio

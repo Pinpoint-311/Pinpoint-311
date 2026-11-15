@@ -791,6 +791,8 @@ export default function AdminConsole() {
         service_name: '',
         description: '',
         icon: 'AlertCircle',
+        // Required: a category without one files reports into nobody's list.
+        assigned_department_id: null as number | null,
     });
 
     // Service routing edit state
@@ -1374,9 +1376,9 @@ export default function AdminConsole() {
             const icon = newService.icon && newService.icon !== DEFAULT_CATEGORY_ICON
                 ? newService.icon
                 : (suggestCategoryIcon(newService.service_name, newService.description) || DEFAULT_CATEGORY_ICON);
-            await api.createService({ ...newService, icon });
+            await api.createService({ ...newService, icon, assigned_department_id: newService.assigned_department_id ?? undefined });
             setShowServiceModal(false);
-            setNewService({ service_code: '', service_name: '', description: '', icon: 'AlertCircle' });
+            setNewService({ service_code: '', service_name: '', description: '', icon: 'AlertCircle', assigned_department_id: null });
             loadTabData();
         } catch (err) {
             reportError('Could not create the service category', err);
@@ -3887,6 +3889,19 @@ export default function AdminConsole() {
                         value={newService.description}
                         onChange={(e) => setNewService((p) => ({ ...p, description: e.target.value }))}
                     />
+                    <div>
+                        <label htmlFor="new-service-department" className="block text-sm font-medium text-white/70 mb-1.5">Department</label>
+                        <select
+                            id="new-service-department"
+                            required
+                            value={newService.assigned_department_id ?? ''}
+                            onChange={(e) => setNewService((p) => ({ ...p, assigned_department_id: e.target.value ? Number(e.target.value) : null }))}
+                            className="w-full h-11 rounded-xl bg-white/[0.06] border border-white/15 text-sm text-white px-3 focus:outline-none focus:border-primary-400/60 [&>option]:bg-slate-900"
+                        >
+                            <option value="" disabled>Select department...</option>
+                            {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                        </select>
+                    </div>
                     <div className="flex justify-end gap-3 pt-4">
                         <Button variant="ghost" onClick={() => setShowServiceModal(false)}>Cancel</Button>
                         <Button type="submit">Create Category</Button>
@@ -4136,8 +4151,9 @@ export default function AdminConsole() {
                                     }))}
                                     className="w-full h-11 rounded-2xl bg-white/[0.08] border border-white/20 text-white px-4 text-sm focus:outline-none focus:border-emerald-400"
                                     aria-label="Assign to department"
+                                    required
                                 >
-                                    <option value="">Select department...</option>
+                                    <option value="" disabled>Select department...</option>
                                     {departments.map(d => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}
@@ -4346,8 +4362,9 @@ export default function AdminConsole() {
                                     }))}
                                     className="w-full h-10 rounded-lg bg-white/10 border border-white/20 text-white px-3"
                                     aria-label="Municipality department"
+                                    required
                                 >
-                                    <option value="">Select department...</option>
+                                    <option value="" disabled>Select department...</option>
                                     {departments.map(d => (
                                         <option key={d.id} value={d.id}>{d.name}</option>
                                     ))}

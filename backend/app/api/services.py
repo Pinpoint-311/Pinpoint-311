@@ -86,6 +86,21 @@ async def reorder_services(
     return {"status": "updated", "count": len(body.order)}
 
 
+# Routing modes whose reports the town works itself, and so need a department.
+# Without one a report lands in no department's list: staff see only their
+# departments' requests. A third-party category files nothing.
+_TOWN_HANDLED = ("township", "road_based")
+_NEEDS_DEPARTMENT = "Choose the department that handles this category."
+
+
+async def _active_department(db: AsyncSession, department_id: int) -> Department:
+    dept = (await db.execute(select(Department).where(Department.id == department_id))).scalar_one_or_none()
+    if dept is None or dept.is_active is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="That department doesn't exist. Choose another one.")
+    return dept
+
+
 @router.post("/", response_model=ServiceResponse, status_code=status.HTTP_201_CREATED)
 async def create_service(
     service_data: ServiceCreate,
@@ -106,6 +121,12 @@ async def create_service(
         location_policy.validate_routing(service_data.location_mode, service_data.routing_mode)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    routing_mode = service_data.routing_mode or "township"
+    if routing_mode in _TOWN_HANDLED and service_data.assigned_department_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_NEEDS_DEPARTMENT)
+    if service_data.assigned_department_id is not None:
+        await _active_department(db, service_data.assigned_department_id)
 
     departments = []
     if service_data.department_ids:
@@ -128,6 +149,8 @@ async def create_service(
         sla_hours=service_data.sla_hours,
         location_mode=service_data.location_mode,
         hidden_from_public=service_data.hidden_from_public,
+        routing_mode=routing_mode,
+        assigned_department_id=service_data.assigned_department_id,
         display_order=service_data.display_order if service_data.display_order else max_order + 1
     )
     service.departments = departments
@@ -291,9 +314,9 @@ async def update_service(
         service.routing_mode = service_data.routing_mode
     if service_data.routing_config is not None:
         service.routing_config = service_data.routing_config
-    # An explicit null clears the category's department (new reports go to
-    # triage); leaving the field out leaves it alone. A null used to be read as
-    # "not sent", so a category could never be un-routed once routed.
+    # An explicit null clears the category's department -- allowed only when
+    # the category is not town-handled (checked below on the resulting state);
+    # leaving the field out leaves it alone.
     if "assigned_department_id" in service_data.model_fields_set:
         new_department_id = service_data.assigned_department_id
         if new_department_id is not None and new_department_id != service.assigned_department_id:
@@ -317,6 +340,13 @@ async def update_service(
     )
     if service_data.hidden_from_public is not None:
         service.hidden_from_public = service_data.hidden_from_public
+    # A town-handled category keeps a department. Checked only when this save
+    # touches routing, so an older category without one can still be renamed.
+    routing_touched = ("assigned_department_id" in service_data.model_fields_set
+                       or service_data.routing_mode is not None)
+    if routing_touched and service.routing_mode in _TOWN_HANDLED and service.assigned_department_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_NEEDS_DEPARTMENT)
+
     # Checked on the resulting state, so switching routing to road-based on a
     # category that hides location is refused as well as the reverse.
     try:

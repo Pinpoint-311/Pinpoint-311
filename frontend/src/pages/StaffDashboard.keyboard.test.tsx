@@ -178,13 +178,13 @@ const gotoQueue = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 /**
- * The queue opens scoped to "My Requests", and the fixture is unassigned, so
+ * The queue opens scoped to "Assigned to Me", and the fixture is unassigned, so
  * every test that needs rows has to widen the scope first.
  */
 const openQueue = async (user: ReturnType<typeof userEvent.setup>) => {
     await gotoQueue(user);
     const group = await screen.findByRole('group', { name: 'Filter by assignment' });
-    await user.click(within(group).getByRole('button', { name: /All Requests/ }));
+    await user.click(within(group).getByRole('button', { name: /My Departments/ }));
     return screen.findByRole('button', { name: /Pothole/ });
 };
 
@@ -230,8 +230,8 @@ describe('the request list', () => {
         await gotoQueue(user);
 
         const group = await screen.findByRole('group', { name: 'Filter by assignment' });
-        const mine = within(group).getByRole('button', { name: /My Requests/ });
-        const all = within(group).getByRole('button', { name: /All Requests/ });
+        const mine = within(group).getByRole('button', { name: /Assigned to Me/ });
+        const all = within(group).getByRole('button', { name: /My Departments/ });
 
         expect(mine.getAttribute('aria-pressed')).toBe('true');
         expect(all.getAttribute('aria-pressed')).toBe('false');

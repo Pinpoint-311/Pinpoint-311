@@ -1720,6 +1720,17 @@ async def update_request_status(
                 ),
             )
     
+    # A routed request keeps a department. Taking it away left the request in
+    # nobody's list -- staff see only their departments' requests -- so it is
+    # moved to another department instead, never to none. (An old request
+    # that never had one can still be given one.)
+    if ("assigned_department_id" in update_dict and update_dict["assigned_department_id"] is None
+            and old_department_id is not None):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A request needs a department. Choose the department it should go to.",
+        )
+
     for field, value in update_dict.items():
         # A null used to be skipped for EVERY field, so "Department..." (i.e.
         # un-route this, nobody owns it yet) returned 200 and changed nothing,
