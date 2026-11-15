@@ -103,6 +103,15 @@ describe('Version Control', () => {
         expect(screen.getByText('abcdef1234')).toBeTruthy();
     });
 
+    it('labels each release with its type in words', async () => {
+        state.releases = [release({ tag: 'v1.9.1', release_type: 'critical-security' }),
+            release({ tag: 'v1.9.0', release_type: 'features' }), release({ tag: 'v1.8.9', release_type: null })];
+        panel();
+        expect(await screen.findByText('Critical security fix')).toBeTruthy();
+        expect(screen.getByText('New features')).toBeTruthy();
+        expect(screen.queryByText('Fixes')).toBeNull();
+    });
+
     it('files a request with a required reason, a schedule and an explicit destructive opt-in', async () => {
         const user = userEvent.setup();
         panel();

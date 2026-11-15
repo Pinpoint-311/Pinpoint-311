@@ -1981,6 +1981,9 @@ class UpdaterRelease(Base):
     compatibility_detail = Column(Text, nullable=True)
     backend_digest = Column(String(80), nullable=True)
     frontend_digest = Column(String(80), nullable=True)
+    # features | fixes | security | critical-security, from the signed images;
+    # NULL when the release has none or its signature was not verified.
+    release_type = Column(String(32), nullable=True)
     reported_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -2001,5 +2004,7 @@ class UpdaterSettings(Base):
     # What the updater says this instance runs: {version, backend, frontend}
     # image references by digest, from its release.lock.
     current_report = Column(JSON, nullable=True)
+    # Tags of security releases the admins were emailed about (each once).
+    security_emailed = Column(JSON, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     updated_by = Column(String(100), nullable=True)

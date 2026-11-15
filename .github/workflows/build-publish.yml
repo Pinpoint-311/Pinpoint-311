@@ -66,9 +66,24 @@ jobs:
       version: ${{ steps.stamp.outputs.version }}
       db_revision: ${{ steps.stamp.outputs.db_revision }}
       min_db_revision: ${{ steps.stamp.outputs.min_db_revision }}
+      release_type: ${{ steps.release_type.outputs.release_type }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # From the tag's message ("Release-Type: security"); a release tag
+      # without one stops here, before anything is built. It goes into the
+      # signed images, so editing the release page later cannot change it.
+      - name: Read the release type
+        id: release_type
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TYPE="$(scripts/release-type.sh "$TAG")"
+          echo "release_type=${TYPE}" >> "$GITHUB_OUTPUT"
+          echo "release_type=${TYPE:-none (pre-release)}"
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -181,6 +196,7 @@ jobs:
             org.pinpoint311.app.git_sha=${{ github.sha }}
             org.pinpoint311.app.db_revision=${{ needs.stamp.outputs.db_revision }}
             org.pinpoint311.app.min_db_revision=${{ needs.stamp.outputs.min_db_revision }}
+            org.pinpoint311.app.release_type=${{ needs.stamp.outputs.release_type }}
 
       # The same stamp as build args: the Dockerfiles write them as labels too
       # (so a local build carries them) and the backend exports them as the
@@ -351,6 +367,10 @@ jobs:
           BACKEND="$(cat release/digests/backend.digest)"
           FRONTEND="$(cat release/digests/frontend.digest)"
           {
+            if [ -n "$(scripts/release-type.sh "$TAG")" ]; then
+              scripts/release-type.sh --notes "$TAG"
+              echo
+            fi
             scripts/release-notes.sh "$TAG"
             echo
             echo "## Images"

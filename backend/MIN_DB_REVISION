@@ -17,7 +17,11 @@
 # expand case. Get it wrong in the safe direction: naming a NEWER revision only
 # blocks a rollout, while naming an older one lets a broken build reach towns.
 #
-# Head is d1f3a5b7c9e2 (photo_ai_marker_and_tag_access) -- a nullable column on
+# Head is e2a4c6e8f0b3 (release_type) -- nullable columns on updater_releases
+# and updater_settings. Expand: the code that reads them asks
+# app/db/schema_features first. The floor is its parent, d1f3a5b7c9e2.
+#
+# Before that, head was d1f3a5b7c9e2 (photo_ai_marker_and_tag_access) -- a nullable column on
 # screened_photos and a new request_access_grants table. Expand: the code that
 # reads them asks app/db/schema_features first and runs as before until they
 # exist. The floor is its parent, c0e2a4b6d8f1.
@@ -91,4 +95,4 @@
 # contract migrations (retire_hard_delete, drop_dead_documents_pushed_flag, the
 # NOT NULL on retention state) that this build genuinely cannot start against --
 # so the declared floor was claiming compatibility the image does not have.
-c0e2a4b6d8f1
+d1f3a5b7c9e2

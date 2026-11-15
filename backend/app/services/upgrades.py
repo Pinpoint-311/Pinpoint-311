@@ -29,7 +29,7 @@ import logging
 import re
 import secrets
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from sqlalchemy import select, text
 
@@ -224,6 +224,41 @@ def is_downgrade(target: Optional[str], current: Optional[str]) -> bool:
     return t is not None and c is not None and t < c
 
 
+# ---------------------------------------------------------------------------
+# Release types
+# ---------------------------------------------------------------------------
+
+# Set from the release tag's message (scripts/release-type.sh) and read by the
+# updater from the signed images.
+RELEASE_TYPES = ("features", "fixes", "security", "critical-security")
+SECURITY_TYPES = ("security", "critical-security")
+RELEASE_TYPE_WORDS = {"features": "New features", "fixes": "Fixes", "security": "Security fix",
+                      "critical-security": "Critical security fix"}
+
+
+def clean_release_type(value: Optional[str]) -> Optional[str]:
+    return value if value in RELEASE_TYPES else None
+
+
+def security_releases_to_announce(releases, *, running: Optional[str], already: Sequence[str]) -> List[str]:
+    """Tags admins should be emailed about: a security type the updater read
+    from a verified signature, a final release, newer than what runs, and not
+    announced before. ``releases`` have tag, version, prerelease,
+    signature_verified and release_type."""
+    out = []
+    current = version_key(running)
+    for r in releases:
+        if clean_release_type(r.release_type) not in SECURITY_TYPES or r.signature_verified is not True:
+            continue
+        if r.prerelease or r.tag in already or r.tag in out:
+            continue
+        target = version_key(r.version or r.tag)
+        if target is None or (current is not None and target <= current):
+            continue
+        out.append(r.tag)
+    return out
+
+
 def release_refusal(release, *, live_revision: Optional[str], running_version: Optional[str]) -> Optional[str]:
     """Why this reported release cannot be requested, or None when it can."""
     if release is None:
@@ -344,6 +379,7 @@ def release_dict(rel) -> Dict[str, Any]:
         "compatibility_detail": rel.compatibility_detail,
         "backend_digest": rel.backend_digest,
         "frontend_digest": rel.frontend_digest,
+        "release_type": clean_release_type(getattr(rel, "release_type", None)),
         "reported_at": iso(rel.reported_at),
     }
 
@@ -455,24 +491,30 @@ async def expire_stale(db, *, now: Optional[datetime] = None, request_id: Option
 # Email
 # ---------------------------------------------------------------------------
 
-async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Optional[str] = None) -> None:
+async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Optional[str] = None,
+                        tag: Optional[str] = None) -> None:
     """Email every active admin. Never raises.
 
     kind: created | needs_approval | finished (about request ``request_id``),
-    or two_person_disabled (``actor`` turned the approval rule off). Runs
+    or two_person_disabled (``actor`` turned the approval rule off), or
+    security_release (the updater reported security release ``tag``). Runs
     after the response (a BackgroundTask) or from the beat task, in its own
     session, and sends one message per admin so one town's administrators are
     not disclosed to each other.
     """
     try:
         from app.db.session import SessionLocal
-        from app.models import SystemSettings, UpgradeRequest
+        from app.models import SystemSettings, UpdaterRelease, UpgradeRequest
         from app.services import email_layout as L
         from app.services.connector_alerts import admin_emails
 
         async with SessionLocal() as db:
-            req = None
-            if kind != "two_person_disabled":
+            req = rel = None
+            if kind == "security_release":
+                rel = (await db.execute(select(UpdaterRelease).where(UpdaterRelease.tag == tag))).scalar_one_or_none()
+                if rel is None:
+                    return
+            elif kind != "two_person_disabled":
                 req = await db.get(UpgradeRequest, request_id)
                 if req is None:
                     return
@@ -482,7 +524,10 @@ async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Opti
                 return
             town_row = (await db.execute(select(SystemSettings).order_by(SystemSettings.id).limit(1))).scalar_one_or_none()
             town = (town_row.township_name if town_row else None) or "Pinpoint 311"
-            if req is None:
+            if rel is not None:
+                from app.tasks.service_requests import _portal_url
+                subject, blocks = compose_release_email(rel, town=town, L=L, console_url=await _portal_url(db))
+            elif req is None:
                 subject, blocks = compose_settings_email(actor or "an admin", town=town, L=L)
             else:
                 subject, blocks = compose_email(kind, req, town=town, L=L)
@@ -504,6 +549,56 @@ async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Opti
                 logger.warning("[Upgrades] could not send a request email: %s", str(exc)[:200])
     except Exception as exc:
         logger.warning("[Upgrades] request email failed: %s", str(exc)[:300])
+
+
+def _notes_blocks(notes: str, L, limit: int = 3000) -> List[Dict[str, Any]]:
+    """Release notes (Markdown) as email blocks: headings, bullet lists and
+    paragraphs; links and emphasis are shown as plain text. Capped."""
+    blocks: List[Dict[str, Any]] = []
+    items: List[str] = []
+
+    def flush():
+        if items:
+            blocks.append(L.bullets(list(items)))
+            items.clear()
+
+    for raw in notes[:limit].splitlines():
+        line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", raw.strip()).replace("**", "").replace("`", "")
+        if not line:
+            flush()
+        elif line.startswith("#"):
+            flush()
+            blocks.append(L.heading(line.lstrip("#").strip(), level=3))
+        elif line[:2] in ("- ", "* "):
+            items.append(line[2:].strip())
+        else:
+            flush()
+            blocks.append(L.paragraph(line))
+    flush()
+    if len(notes) > limit:
+        blocks.append(L.note("The full notes are in Version Control."))
+    return blocks
+
+
+def compose_release_email(rel, *, town: str, L, console_url: str = "") -> Tuple[str, List[Dict[str, Any]]]:
+    kind = clean_release_type(getattr(rel, "release_type", None))
+    critical = kind == "critical-security"
+    what = RELEASE_TYPE_WORDS.get(kind, "Security fix")
+    subject = f"{town}: {what} available: {rel.tag}"
+    blocks = [
+        L.hero(f"{what} available", subtitle=rel.tag, tone="critical" if critical else "warning"),
+        L.callout(("Upgrade as soon as you can." if critical else "Plan to upgrade soon.")
+                  + " An admin requests the upgrade in Admin Console → Version Control.",
+                  tone="critical" if critical else "warning", title=what),
+    ]
+    if rel.notes:
+        blocks.append(L.heading("Release notes", level=3))
+        blocks.extend(_notes_blocks(rel.notes, L))
+    if console_url:
+        blocks.append(L.button("Open Version Control", f"{console_url.rstrip('/')}/admin"))
+    blocks.append(L.note("The updater on your server checked this release's signature. "
+                         "You get this email once per security release."))
+    return subject, blocks
 
 
 def compose_settings_email(actor: str, *, town: str, L) -> Tuple[str, List[Dict[str, Any]]]:

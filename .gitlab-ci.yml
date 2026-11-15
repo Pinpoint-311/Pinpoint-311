@@ -476,9 +476,12 @@ release-images:
   script:
     - |
       set -eu
-      apk add --no-cache git python3 py3-pip >/dev/null
+      apk add --no-cache bash git python3 py3-pip >/dev/null
       VERSION="${CI_COMMIT_TAG#v}"
       IMAGE="$CI_REGISTRY_IMAGE/$COMPONENT"
+      # "Release-Type: security" in the tag's message (scripts/release-type.sh).
+      # A release tag without one stops here; it goes into the signed images.
+      RELEASE_TYPE="$(RELEASE_TAG_MESSAGE="${CI_COMMIT_TAG_MESSAGE:-}" scripts/release-type.sh "$CI_COMMIT_TAG")"
 
       # Schema window, derived exactly as build-publish.yml does it.
       python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet 'alembic>=1.13'
@@ -523,6 +526,7 @@ release-images:
         --label "org.pinpoint311.app.git_sha=$CI_COMMIT_SHA" \
         --label "org.pinpoint311.app.db_revision=$DB_REVISION" \
         --label "org.pinpoint311.app.min_db_revision=$MIN_DB_REVISION" \
+        --label "org.pinpoint311.app.release_type=$RELEASE_TYPE" \
         --tag "$IMAGE:$VERSION" --tag "$IMAGE:$MINOR" --tag "$IMAGE:$CI_COMMIT_SHORT_SHA" \
         --metadata-file /tmp/meta.json \
         --push "$COMPONENT"
@@ -570,7 +574,12 @@ release-notes:
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - |
       set -eu
+      export RELEASE_TAG_MESSAGE="${CI_COMMIT_TAG_MESSAGE:-}"
       {
+        if [ -n "$(scripts/release-type.sh "$CI_COMMIT_TAG")" ]; then
+          scripts/release-type.sh --notes "$CI_COMMIT_TAG"
+          echo
+        fi
         scripts/release-notes.sh "$CI_COMMIT_TAG"
         echo
         echo "## Images"

@@ -31,6 +31,9 @@ import httpx
 from pinpoint_updater.redact import register_secret
 
 LABEL_PREFIX = "org.pinpoint311.app"
+# Set from the release tag's message by scripts/release-type.sh. Inside the
+# signed image, so a release page edited later cannot change it.
+RELEASE_TYPES = ("features", "fixes", "security", "critical-security")
 
 _INDEX_TYPES = (
     "application/vnd.oci.image.index.v1+json",
@@ -62,11 +65,13 @@ def split_image(image: str) -> tuple[str, str]:
 def stamp_from_labels(labels: dict[str, str]) -> dict[str, Optional[str]]:
     """Release stamp keys, identical to orchestrator/upstream.py and the labels
     written by .github/workflows/build-publish.yml."""
+    release_type = labels.get(f"{LABEL_PREFIX}.release_type")
     return {
         "version": labels.get(f"{LABEL_PREFIX}.version") or labels.get("org.opencontainers.image.version"),
         "git_sha": labels.get(f"{LABEL_PREFIX}.git_sha") or labels.get("org.opencontainers.image.revision"),
         "db_revision": labels.get(f"{LABEL_PREFIX}.db_revision"),
         "min_db_revision": labels.get(f"{LABEL_PREFIX}.min_db_revision"),
+        "release_type": release_type if release_type in RELEASE_TYPES else None,
     }
 
 

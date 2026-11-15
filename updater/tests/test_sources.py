@@ -262,3 +262,14 @@ def test_a_malformed_index_is_a_source_error_not_a_crash():
     src = GitHubSource(gh_config(), transport=httpx.MockTransport(handler))
     with pytest.raises(SourceError, match="malformed manifest"):
         src.resolve("v1.8.0")
+
+
+@pytest.mark.parametrize("label,expected", [("critical-security", "critical-security"), ("security", "security"),
+                                            ("urgent!!", None), ("", None)])
+def test_the_release_type_comes_from_the_signed_backend_image(label, expected):
+    handler, _ = fake_registry(
+        "ghcr.io", "https://ghcr.io/token", "ghcr.io",
+        {"pinpoint-311/pinpoint-311-backend": {**LABELS, "org.pinpoint311.app.release_type": label},
+         "pinpoint-311/pinpoint-311-frontend": {"org.pinpoint311.app.version": "1.8.0"}})
+    rel = GitHubSource(gh_config(), transport=httpx.MockTransport(handler)).resolve("v1.8.0")
+    assert rel.release_type == expected

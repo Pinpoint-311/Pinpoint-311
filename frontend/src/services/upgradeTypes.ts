@@ -35,11 +35,15 @@ export interface UpdaterRelease {
     compatibility_detail: string | null;
     backend_digest: string | null;
     frontend_digest: string | null;
+    /** From the signed images; null when there is none or it was not verified. */
+    release_type?: ReleaseType | null;
     reported_at: string | null;
     requestable: boolean;
     refusal: string | null;
     current: boolean;
 }
+
+export type ReleaseType = 'features' | 'fixes' | 'security' | 'critical-security';
 
 export interface UpgradeStep {
     step: string;

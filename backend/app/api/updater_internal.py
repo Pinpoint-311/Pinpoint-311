@@ -339,6 +339,8 @@ class ReleaseReport(BaseModel):
     compatibility: Optional[str] = None
     backend_digest: Optional[str] = None
     frontend_digest: Optional[str] = None
+    # From the signed images; anything but the four known types is dropped.
+    release_type: Optional[str] = None
 
     model_config = {"extra": "ignore"}
 
@@ -350,10 +352,14 @@ class ReleasesReport(BaseModel):
 
 
 @router.put("/releases")
-async def publish_releases(body: ReleasesReport, db: AsyncSession = Depends(get_db),
+async def publish_releases(body: ReleasesReport, background: BackgroundTasks, db: AsyncSession = Depends(get_db),
                            token=Depends(require_updater_token)):
-    """Replace the stored release list with what the updater verified now."""
+    """Replace the stored release list with what the updater verified now, and
+    email the admins once about each new security release in it."""
+    from app.db import schema_features
     from app.models import UpdaterRelease
+
+    typed = await schema_features.has(db, "updater_releases", "release_type")
 
     now = U.now_utc()
     await db.execute(delete(UpdaterRelease))
@@ -371,10 +377,25 @@ async def publish_releases(body: ReleasesReport, db: AsyncSession = Depends(get_
             compatible_with_this_instance=r.compatible, compatibility_detail=U.clip(r.compatibility, 1000),
             backend_digest=U.clip(r.backend_digest, 80), frontend_digest=U.clip(r.frontend_digest, 80),
             reported_at=now,
+            **({"release_type": U.clean_release_type(r.release_type)} if typed else {}),
         ))
     settings = await U.settings_row(db, create=True)
     if body.current is not None:
         settings.current_report = {k: U.clip(body.current.get(k), 300) for k in ("version", "backend", "frontend")
                                    if body.current.get(k)}
+    announce: List[str] = []
+    if typed and await schema_features.has(db, "updater_settings", "security_emailed"):
+        from app.core.config import get_settings
+        running = (body.current or {}).get("version") or get_settings().app_version
+        already = list(settings.security_emailed or [])
+        announce = U.security_releases_to_announce(body.releases, running=running, already=already)
+        if announce:
+            # Recorded before sending: a failed send is not retried every minute.
+            settings.security_emailed = (already + announce)[-100:]
     await db.commit()
-    return {"ok": True, "stored": len(seen)}
+    for tag in announce:
+        await _audit(db, "security_release_reported", token, success=True,
+                     details={"tag": tag, "release_type": next(
+                         (U.clean_release_type(r.release_type) for r in body.releases if r.tag == tag), None)})
+        background.add_task(U.notify_admins, "security_release", tag=tag)
+    return {"ok": True, "stored": len(seen), "announced": announce}

@@ -56,6 +56,7 @@ class ResolvedRelease:
     db_revision: Optional[str] = None
     min_db_revision: Optional[str] = None
     frontend_version: Optional[str] = None
+    release_type: Optional[str] = None
     stamp_complete: bool = False
 
     @property
@@ -180,6 +181,7 @@ class ReleaseSource(ABC):
             db_revision=b_stamp["db_revision"],
             min_db_revision=b_stamp["min_db_revision"],
             frontend_version=f_stamp["version"],
+            release_type=b_stamp["release_type"],
             stamp_complete=bool(b_stamp["version"] and b_stamp["db_revision"]),
         )
 

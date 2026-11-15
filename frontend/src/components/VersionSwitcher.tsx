@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
 import {
     AlertTriangle, Check, ExternalLink, GitBranch, KeyRound, Loader2, Package, RefreshCw, RotateCcw,
-    ShieldCheck, Terminal, X,
+    ShieldAlert, ShieldCheck, Terminal, X,
 } from 'lucide-react';
 import api from '../services/api';
 import {
@@ -66,9 +66,18 @@ function CheckChip({ value, yes, no, unknown }: { value: boolean | null; yes: st
     return <Chip tone="neutral">{unknown}</Chip>;
 }
 
+const RELEASE_TYPE: Record<string, { label: string; tone: ChipTone }> = {
+    'critical-security': { label: 'Critical security fix', tone: 'danger' },
+    security: { label: 'Security fix', tone: 'warning' },
+    fixes: { label: 'Fixes', tone: 'neutral' },
+    features: { label: 'New features', tone: 'info' },
+};
+
 function ReleaseChips({ r }: { r: UpdaterRelease }) {
+    const type = r.release_type ? RELEASE_TYPE[r.release_type] : undefined;
     return (
         <div className="flex flex-wrap gap-1.5">
+            {type && <Chip tone={type.tone} icon={r.release_type?.includes('security') ? ShieldAlert : undefined}>{type.label}</Chip>}
             <CheckChip value={r.signature_verified} yes="Signature verified" no="Signature failed" unknown="Signature not checked" />
             <CheckChip value={r.gate_passed} yes="Gate passed" no="Gate failed" unknown="Gate unknown" />
             <CheckChip value={r.compatible_with_this_instance} yes="Schema compatible" no="Schema incompatible" unknown="Schema not checked" />

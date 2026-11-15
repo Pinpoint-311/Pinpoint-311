@@ -104,7 +104,10 @@ async def h(tmp_path, monkeypatch):
 
     monkeypatch.setattr(upgrades_api, "_running_version", running_version)
 
-    async def fake_notify(kind, request_id=None, actor=None):
+    async def fake_notify(kind, request_id=None, actor=None, tag=None):
+        if tag is not None:
+            harness.emails.append((kind, tag))
+            return
         harness.emails.append((kind, request_id) if actor is None else (kind, request_id, actor))
 
     monkeypatch.setattr(U, "notify_admins", fake_notify)
@@ -883,3 +886,61 @@ async def test_a_reported_tag_outside_the_tag_grammar_is_refused(h):
         bad = {**RELEASES["releases"][0], "tag": "v1.8.0\r\nBcc: someone@example.com"}
         r = await c.put("/api/internal/updater/releases", json={"releases": [bad]}, headers=bearer(tok))
         assert r.status_code == 422
+
+
+# ---------------------------------------------------------------- release types
+
+def _typed(tag, release_type, **kw):
+    return {"tag": tag, "version": tag.lstrip("v"), "signature_verified": True, "gate_passed": True,
+            "compatible": True, "release_type": release_type, **kw}
+
+
+async def test_release_types_are_listed_and_unknown_ones_dropped(h):
+    async with h.client() as c:
+        tok = await h.token()
+        body = {"releases": [_typed("v1.8.0", "features"), _typed("v1.8.1", "made-up")],
+                "current": RELEASES["current"]}
+        await c.put("/api/internal/updater/releases", json=body, headers=bearer(tok))
+        listed = {r["tag"]: r["release_type"] for r in (await c.get("/api/system/releases")).json()["releases"]}
+        assert listed == {"v1.8.0": "features", "v1.8.1": None}
+
+
+async def test_admins_are_emailed_once_about_each_new_security_release(h):
+    async with h.client() as c:
+        tok = await h.token()
+        body = {"releases": [
+            _typed("v1.9.0", "critical-security"),
+            _typed("v1.8.2", "security"),
+            _typed("v1.8.1", "fixes"),
+            _typed("v1.6.9", "security"),                              # older than what runs
+            _typed("v1.9.1-rc1", "critical-security", prerelease=True),  # a pre-release
+            _typed("v1.9.5", "critical-security", signature_verified=None),  # not verified
+        ], "current": RELEASES["current"]}
+        r = await c.put("/api/internal/updater/releases", json=body, headers=bearer(tok))
+        assert r.json()["announced"] == ["v1.9.0", "v1.8.2"]
+        assert ("security_release", "v1.9.0") in h.emails and ("security_release", "v1.8.2") in h.emails
+        # The next pass reports the same list: nobody is emailed again.
+        h.emails.clear()
+        r = await c.put("/api/internal/updater/releases", json=body, headers=bearer(tok))
+        assert r.json()["announced"] == [] and h.emails == []
+        audits = await h.rows(models.AuditLog, models.AuditLog.event_type == "security_release_reported")
+        assert len(audits) == 2
+
+
+def test_the_security_email_leads_with_the_release_type():
+    from app.services import email_layout as L
+    rel = types.SimpleNamespace(tag="v1.9.0", release_type="critical-security",
+                                notes="## Security\n- Fixes a sign-in bypass.\n- See [the advisory](https://x.example).")
+    subject, blocks = U.compose_release_email(rel, town="Springfield", L=L, console_url="https://311.town.example")
+    assert subject == "Springfield: Critical security fix available: v1.9.0"
+    assert blocks[0]["type"] == "hero" and blocks[0]["title"] == "Critical security fix available"
+    assert blocks[0]["tone"] == "critical"
+    assert any(b.get("url") == "https://311.town.example/admin" for b in blocks)
+    body = L.build_email(subject=subject, township_name="Springfield", blocks=blocks)
+    assert "Fixes a sign-in bypass." in body["text"] and "## " not in body["text"]
+    assert any(b["type"] == "bullets" for b in blocks) and "the advisory" in body["text"]
+    assert any(b["type"] == "callout" and b.get("tone") == "critical" for b in blocks)
+
+    rel.release_type = "security"
+    subject, blocks = U.compose_release_email(rel, town="Springfield", L=L)
+    assert subject == "Springfield: Security fix available: v1.9.0" and blocks[0]["tone"] == "warning"

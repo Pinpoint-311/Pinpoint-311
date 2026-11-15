@@ -33,12 +33,36 @@ updater and `/api/health/quick` all agree on:
    `CHANGELOG.md`. If there is a section for the tag, it becomes the release
    notes; otherwise the notes are the commit subjects since the previous tag
    (`scripts/release-notes.sh`).
-4. Tag and push:
+4. Tag with the release type in the message, and push:
 
    ```bash
-   git tag -s v1.8.0 -m "Pinpoint 311 v1.8.0"
+   git tag -s v1.8.0 -m "Pinpoint 311 v1.8.0
+
+   Release-Type: security"
    git push origin v1.8.0
    ```
+
+   Creating the tag in the GitHub or GitLab web interface works too: put the
+   `Release-Type:` line in its message. Use the host that publishes releases
+   (GitHub, unless `PINPOINT_RELEASE_FROM_GITLAB` is set on GitLab).
+
+### Release types
+
+| Type | Shown in Version Control | Admins emailed |
+| --- | --- | --- |
+| `features` | New features | No |
+| `fixes` | Fixes | No |
+| `security` | Security fix | Yes, once |
+| `critical-security` | Critical security fix | Yes, once, marked critical |
+
+A release tag (`vX.Y.Z`) without a valid type stops the pipeline before
+anything is built, with the commands to re-create the tag. A pre-release
+(`vX.Y.Z-rcN`) may leave it out. The type is stamped into the signed images
+(`org.pinpoint311.app.release_type`) and heads the release notes; the updater
+reads it from the images only after checking their signature, so editing the
+release page cannot change it. Each town's admins are emailed when their
+updater first reports a security release newer than what they run; a town
+with no updater connected is not emailed.
 
 Protect `v*` tags on the code host (GitHub: a tag ruleset restricting who can
 create `v*`; GitLab: Settings > Repository > Protected tags), because the
@@ -52,7 +76,8 @@ and GitLab (`.gitlab-ci.yml`) alike:
    fails on any CRITICAL finding that has a fix. Any failure stops the
    pipeline: nothing is pushed, nothing is signed.
 2. **Build and push** `linux/amd64` + `linux/arm64`, with BuildKit SLSA
-   provenance (`mode=max`) and an SPDX SBOM attached in the registry.
+   provenance (`mode=max`), an SPDX SBOM attached in the registry, and the
+   release type in the image labels.
 3. **Sign** the multi-arch digest with keyless cosign (the CI OIDC identity; no
    key to manage).
 4. **Attest** each platform's SPDX SBOM to the same digest with `cosign attest`.

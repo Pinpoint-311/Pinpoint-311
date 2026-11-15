@@ -103,7 +103,7 @@ def build(cfg: UpdaterConfig, name: str, source: ReleaseSource, verifier: Cosign
             "published_at": rel.published_at, "notes": rel.notes, "url": rel.url, "prerelease": rel.prerelease,
             "signature_verified": None, "gate_passed": None, "attested": None,
             "db_revision": None, "min_db_revision": None, "compatible": None, "compatibility": None,
-            "backend_digest": None, "frontend_digest": None,
+            "backend_digest": None, "frontend_digest": None, "release_type": None,
         }
         rows.append(row)
         if i >= resolve:
@@ -131,6 +131,9 @@ def build(cfg: UpdaterConfig, name: str, source: ReleaseSource, verifier: Cosign
             else:
                 signed = False
         row["signature_verified"] = signed
+        # Only a verified signature makes the type worth acting on (admins are
+        # emailed about security releases).
+        row["release_type"] = resolved.release_type if signed else None
         row["gate_passed"] = True if signed else None
         types = list(cfg.trust.attestation_types or [])
         if signed and types:

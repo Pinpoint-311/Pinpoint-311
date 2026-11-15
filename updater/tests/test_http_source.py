@@ -544,3 +544,15 @@ def test_one_instance_failing_unexpectedly_does_not_stop_the_others(tmp_path, ca
     out = json.loads(capsys.readouterr().out)
     assert sorted(seen) == ["other", "town"] and code == exitcodes.ERROR
     assert "KeyError" in out[seen[0]]["error"] and "pending" in out[seen[1]]
+
+
+
+@pytest.mark.parametrize("insecure,expected", [(False, "critical-security"), (True, None)])
+def test_the_release_type_is_reported_only_with_a_verified_signature(tmp_path, capsys, monkeypatch,
+                                                                     insecure, expected):
+    from conftest import release
+    monkeypatch.setattr(ListingSource, "resolve", lambda self, tag: release(tag, release_type="critical-security"))
+    monkeypatch.setenv(cli.ALLOW_INSECURE_ENV, "1")
+    console = FakeConsole()
+    _poll(tmp_path, console, probe=FakeProbe([healthy("1.7.0", "aaa")] * 3), insecure=insecure)
+    assert console.releases["releases"][0]["release_type"] == expected
