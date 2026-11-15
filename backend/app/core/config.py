@@ -75,7 +75,7 @@ class Settings(BaseSettings):
 
     # Managed (state-hosted) mode — orchestrator-driven deployment. Every
     # managed-mode hook is additive and a no-op when this flag is off
-    # (docs/ORCHESTRATOR_PLAN.md Part A).
+    # (managed hosting; see docs/VISION.md).
     managed_mode: bool = False
     # Shared secret for the orchestrator's provisioning/telemetry API (A4/A5).
     # The endpoints are inert unless this is set.

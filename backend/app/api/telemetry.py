@@ -1,4 +1,4 @@
-"""PII-safe telemetry — ORCHESTRATOR_PLAN.md A5.
+"""PII-safe telemetry — managed hosting.
 
 The one endpoint the state's panel scrapes fleet-wide, so the rule is hard:
 **metadata only, never resident data**. Response fields are limited to build

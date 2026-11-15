@@ -1,8 +1,7 @@
 # Pinpoint 311 — What We're Building and Why
 
-Plain-language overview of the project and where it's headed. For engineering
-detail see `ORCHESTRATOR_PLAN.md`; for the hosted-model scope see
-`HOSTED_MODEL_SCOPE.md`.
+Plain-language overview of the project. What each part does is in the
+[README](../README.md) and [FEATURES.md](FEATURES.md).
 
 ## The problem
 
@@ -33,8 +32,8 @@ is built to be:
 1. **Self-hosted** — a single town runs its own instance. Everything above
    applies as-is. This is the default and always stays fully functional.
 
-2. **State-hosted (centralized)** — a state agency (e.g. the NJ Innovation
-   Authority / DCA) hosts many towns at once. The state runs the servers and
+2. **State-hosted (centralized)** — a state or county agency hosts many towns
+   at once. The state runs the servers and
    domains; each town still configures its own connections and brings its own
    API keys. This is what the **orchestrator layer** enables.
 
@@ -51,13 +50,13 @@ The whole design follows one rule — clear ownership boundaries:
   external systems to connect, and its own API keys, which it pays for
   directly. Full control of its own data.
 
-## How isolation works (the safety guarantee)
+## How towns are kept apart
 
 Each town is a **completely separate instance** — its own database, cache,
 storage, encryption key, and secrets. There are no shared tables and no
 tenant-id columns to get wrong, so one town's data physically cannot leak into
 another's. When a town leaves, destroying its encryption key makes its data
-unrecoverable instantly (crypto-shredding) — a clean, provable deletion story.
+unrecoverable (crypto-shredding).
 
 ## What the orchestrator adds
 
@@ -88,12 +87,10 @@ data. The app keeps running stand-alone; a set of flag-gated hooks
 
 ## Where things stand
 
-- **Built today:** resident intake, staff dashboard + manual (call-taker)
-  intake, AI triage, translation, govtech integrations (Accela, Esri
-  ArcGIS, Tyler, Open311, and more), pluggable providers
-  (AI / translation / identity / KMS / secrets),
-  envelope-encrypted PII, HMAC-keyed tamper-evident audit log, point-and-click
-  setup for non-technical staff.
-- **Planned:** the orchestrator layer and the `MANAGED_MODE` hosted-mode hooks
-  — see `ORCHESTRATOR_PLAN.md` for the file-level build plan.
-</content>
+Both ways of running it work today. A town can run Pinpoint on its own
+server, or a state or county can host many towns with the separate
+[centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting)
+control plane, which drives the app through the `MANAGED_MODE` hooks (off by
+default). A regional front door ([hub/](../hub/README.md)) can also give a
+county one place for residents to start, while each town keeps its own
+instance.

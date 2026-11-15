@@ -1,4 +1,4 @@
-"""Non-interactive provisioning API — ORCHESTRATOR_PLAN.md A4 (+ A7 lifecycle,
+"""Non-interactive provisioning API — managed hosting (+ lifecycle,
 A8 break-glass exchange).
 
 Called only by the state's orchestrator panel, never by browsers. Auth is the

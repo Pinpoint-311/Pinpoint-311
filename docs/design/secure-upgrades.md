@@ -1,16 +1,11 @@
-# Secure upgrades: replacing the in-app version switcher
+# Secure upgrades
 
-Status: **approved 2026-10-18** (decisions below); Phases 0–3 implemented (Phase 3 not yet run against a live town) · 2026-10-18 · Owner: platform
+Status: **implemented**. How upgrades are delivered, verified and applied.
 
 ## Summary
 
-The Admin Console's version switcher runs `git checkout` and `docker compose`
-from inside the internet-facing backend container, using the host's Docker
-socket. On a server that runs several Pinpoint stacks from one checkout it would
-change and restart every stack, and the socket gives the web app
-root-equivalent control of the host.
-
-This proposal replaces it with three pieces:
+Nothing internet-facing can change what code an instance runs. The web app
+has no Docker socket and no source checkout; upgrades are made of three pieces:
 
 1. **Immutable, signed releases.** CI builds each release once, signs the image
    digests, and stamps them with the schema range they support. Production
@@ -28,19 +23,6 @@ panel-provisioned towns (`centralizedhosting/orchestrator`: cosign verification,
 digest pinning, the compatibility window, backup → pull → migrate → recreate,
 the destructive-migration approval gate, health probes, rollback). The updater
 reuses it rather than writing a second implementation.
-
-## What is wrong today
-
-| # | Problem | Where | Effect |
-|---|---|---|---|
-| 1 | Shared checkout | Every stack's backend and worker mount the shared checkout's `./backend` | Switching versions from one town changes the code under every stack on the host; their migrations do not run |
-| 2 | Wrong compose project | `system.py` `switch_version` guesses the project from a legacy repo name | Falls back to a nonexistent project; `up` with container paths would start a broken duplicate stack; rollback aims at the same wrong project |
-| 3 | Docker socket in the backend | `docker-compose.yml` mounts `/var/run/docker.sock` read-write into `backend` | A compromise of the public web app is a compromise of the host |
-| 4 | Restart buttons hit the wrong stack | `system.py` maintenance actions run `docker compose` in `/project` with no `-p` | One town's "restart" buttons restart another stack's containers |
-| 5 | No release identity | Images built on the server carry no version stamp | `/api/health/quick` reports `version: null`, `git_sha: null`; nothing can say what is running |
-| 6 | GitHub only | `GITHUB_REPO` and `api.github.com` are hard-coded for releases, commits, tags and CI status | Hosting on GitLab breaks the release list and security badges |
-| 7 | Rebuilds are no-ops | Backends run mounted source, not the image | "Rebuild the backend image" has had no effect on running code |
-| 8 | Unpinned CI action | `aquasecurity/trivy-action@master` | The scanner itself is a supply-chain risk |
 
 ## Goals and non-goals
 
@@ -239,7 +221,7 @@ Console behaviour:
 - **Managed mode:** the panel stays read-only, as now, because upgrades come
   from the orchestrator.
 
-**As built (Phase 3).**
+**As built.**
 
 - Routes: `app/api/upgrades.py` (admin, under `/api/system`) and
   `app/api/updater_internal.py` (`/api/internal/updater/*`, access class
@@ -353,51 +335,3 @@ Control mapping (NIST 800-53):
 | AC-6 Least privilege | Socket and source removed from the internet-facing container |
 | CP-9 / CP-10 Backup and recovery | Verified backup before change; tested rollback |
 | AU-2 / AU-12 Audit | Every step recorded |
-
-## Rollout on this server
-
-1. Publish one signed release from the current main.
-2. For each stack, one at a time:
-   1. Take a backup.
-   2. Write `release.lock` with the digests.
-   3. Switch to the image-based compose (no source mounts, no socket).
-   4. Recreate.
-   5. Health-check.
-
-   Each stack is offline for about 20–40 seconds.
-3. Install the updater and register the four instances, then rotate each
-   instance's updater token.
-4. After that, the live checkout is no longer used by any running stack. It
-   becomes a normal clone for development and releases.
-
-Panel towns are unaffected; the orchestrator already runs them this way.
-
-## Phased plan
-
-| Phase | Deliverables | Verification | Size |
-|---|---|---|---|
-| 0. Contain (now) | Switcher, update and restart actions refuse when the instance shares a checkout or cannot identify its own compose project; buttons hidden with an explanation | Tests; manual check on a pilot instance | Small (hours) |
-| 1. Immutable images | Pinned CI actions; SBOM and provenance; release gate; `release.lock`; production compose without mounts or socket; `docker-compose.dev.yml`; GitLab release job | A signed release; one stack moved over in a throwaway environment, then a pilot instance | 2–3 days |
-| 2. Updater core | Shared package extracted from the orchestrator; `pinpoint-updater` CLI (`verify`, `upgrade`, `rollback`, `status`) with the full step list | End-to-end tests against throwaway stacks: good upgrade, bad signature, incompatible schema, failed health → rollback, gated migration | 3–4 days |
-| 3. App integration (**implemented**) | Internal updater routes and token; request, approve and status endpoints; Version Control panel; maintenance actions moved; old routes removed | Backend and frontend tests; a console e2e against a throwaway backend and stack (passes). Still to do: a real upgrade of a pilot instance through the console | 2–3 days |
-| 4. Operations | Release source config for GitLab; scheduled windows; email notices; docs and runbook; migrate the other three stacks | A GitLab-hosted test release upgraded end to end | 1–2 days |
-
-Phases 1–3 are useful on their own: after phase 1 the socket can come out and
-command-line upgrades become safe; after phase 2 the CLI gives verified
-upgrades before the console work is done.
-
-## Decisions needed
-
-1. **Signing:** keyless (CI OIDC identity; no key to manage) or a key held in a
-   KMS (Azure Key Vault or AWS KMS; some ATO reviewers prefer an org-held key).
-   Recommendation: keyless now, with the trust policy supporting either.
-   **Decided:** keyless for GitHub and GitLab.com; key-based for self-managed
-   GitLab (see the release-source table).
-2. **Release host:** GitHub, GitLab.com or self-managed GitLab. Recommendation:
-   support both; choose by where the code of record lives.
-3. **Two-person approval:** on by default, or off by default with a setting.
-   Recommendation: a setting, on by default for production instances.
-4. **Updater packaging:** systemd service (fewest moving parts) or a container.
-   Recommendation: systemd.
-5. **Phase 0 now:** ship the containment change immediately, before the rebuild.
-   Recommendation: yes; it removes the cross-stack restart bug today.

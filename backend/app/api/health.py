@@ -485,7 +485,7 @@ async def quick_health_check(db: AsyncSession = Depends(get_db)):
     """
     Quick health check for monitoring (no auth required).
 
-    Carries the build/migration stamp (ORCHESTRATOR_PLAN.md A3) so the
+    Carries the build/migration stamp so the
     orchestrator can gate canary rollouts on version + DB-revision
     compatibility. Fields are null when the deployment doesn't set them.
     """

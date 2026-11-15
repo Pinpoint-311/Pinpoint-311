@@ -1,4 +1,4 @@
-"""Managed-mode (state-hosted) helpers — ORCHESTRATOR_PLAN.md Part A.
+"""Managed-mode (state-hosted) helpers — see docs/VISION.md.
 
 Defines the platform/tenant secret split (A1) and the guard used to disable
 infrastructure self-service endpoints in managed mode (A2). Everything here

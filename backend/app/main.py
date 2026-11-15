@@ -297,7 +297,7 @@ def _client_ip(request: Request) -> "str | None":
 
 
 class ManagedModeMiddleware(BaseHTTPMiddleware):
-    """Managed-hosting hooks that run on every request (ORCHESTRATOR_PLAN.md).
+    """Managed-hosting hooks that run on every request (managed hosting; see docs/VISION.md).
 
     - Counts responses by status class for the PII-free telemetry endpoint (A5).
     - Honors the panel-set suspended state (A7): everything except health and
