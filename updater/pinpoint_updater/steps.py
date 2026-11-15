@@ -89,8 +89,17 @@ def version_key(v: Optional[str]) -> Optional[tuple]:
     if pre is None:
         pre_key: tuple = (1,)
     else:
-        pre_key = (0, tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")))
+        pre_key = (0, tuple(_pre_part(p) for p in pre.split(".")))
     return (int(major), int(minor), int(patch), pre_key)
+
+
+def _pre_part(p: str) -> tuple:
+    """One pre-release identifier. Digit runs inside it compare as numbers, so
+    rc10 sorts after rc9 (strict semver would compare "rc10" < "rc9" as text,
+    and every rcN tag this project cuts is written that way)."""
+    if p.isdigit():
+        return (0, int(p), ())
+    return (1, 0, tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.findall(r"\d+|\D+", p)))
 
 
 def is_downgrade(target: Optional[str], current: Optional[str]) -> bool:

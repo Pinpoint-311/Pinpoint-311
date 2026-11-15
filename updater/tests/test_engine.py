@@ -472,3 +472,11 @@ def test_a_version_the_lock_cannot_hold_is_refused_before_anything_changes(cfg):
     out = upgrade(e)
     assert out.outcome == "refused" and "unsafe value" in out.steps[-1].detail
     assert not runner.subcommand_calls("up") and not runner.subcommand_calls("run")
+
+
+@pytest.mark.parametrize("a,b", [("v1.9.0-rc9", "v1.9.0-rc10"), ("v1.9.0-rc3", "v1.9.0-rc26"),
+                                 ("v1.9.0-rc26", "v1.9.0"), ("v1.9.0-rc.2", "v1.9.0-rc.11"), ("v1.8.9", "v1.9.0-rc1")])
+def test_versions_order_numerically_inside_pre_release_tags(a, b):
+    from pinpoint_updater import steps
+    assert steps.version_key(a) < steps.version_key(b)
+    assert steps.is_downgrade(a, b) and not steps.is_downgrade(b, a)
