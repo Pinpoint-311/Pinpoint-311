@@ -64,3 +64,6 @@ release.lock
 
 # Redactor model weights (downloaded per instance, never committed)
 /models/
+
+# Host updater console token (updater/install.sh)
+updater.token

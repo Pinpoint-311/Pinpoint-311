@@ -8,8 +8,8 @@
 # The updater needs the Docker socket, which is root-equivalent: membership of
 # the docker group is the one privilege this unit grants. Everything else is
 # locked down. Instance directories are writable through the generated
-# drop-in (the updater writes release.lock and its per-instance flock there,
-# nothing else).
+# drop-in (the updater writes release.lock and its per-instance flock there;
+# the permission covers the whole directory).
 
 [Unit]
 Description=Pinpoint 311 host updater (one pass)

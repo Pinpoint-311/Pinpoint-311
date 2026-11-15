@@ -117,6 +117,11 @@ def detect(directory: Path, docker: Docker = _docker) -> Detected:
 
     compose = [_rel(f, directory) for f in labels.get("com.docker.compose.project.config_files", "").split(",") if f]
     env_files = [f for f in labels.get("com.docker.compose.project.environment_file", "").split(",") if f]
+    locks = [f for f in env_files if Path(f).name == "release.lock"]
+    if [Path(f).resolve() for f in locks] != [(directory / "release.lock").resolve()]:
+        raise DetectError(f"the running stack does not use {directory / 'release.lock'} as its env file "
+                          f"({', '.join(locks) or 'no release.lock'}). Start it with --env-file release.lock "
+                          "from this directory, then re-run.")
     others = [f for f in env_files if Path(f).name != "release.lock"]
     if len(others) != 1:
         raise DetectError(f"the instance uses {len(others)} env files besides release.lock "
@@ -133,7 +138,9 @@ def detect(directory: Path, docker: Docker = _docker) -> Detected:
     if app_port is None:
         raise DetectError("the frontend's port 80 is not published on 127.0.0.1 (FRONTEND_PORT).")
 
-    name = re.sub(r"[^a-z0-9_-]", "-", directory.name.lower()).strip("-_") or project
+    # Named after the compose project ("pinpoint-springfield" -> "springfield"):
+    # directory names repeat across towns (every checkout is "Pinpoint-311").
+    name = re.sub(r"^pinpoint[-_]", "", project) or project
     if not INSTANCE_NAME_RE.match(name):
         name = project
     return Detected(name=name, instance={
@@ -154,6 +161,11 @@ def merge(existing: Optional[str], found: Detected, *, token_file: Optional[str]
         data = json.loads(json.dumps(DEFAULT_CONFIG))
     instances = data.setdefault("instances", {}) or {}
     entry = dict(instances.get(found.name) or {})
+    if entry and str(entry.get("dir")) != found.instance["dir"]:
+        # Same name, different directory: another town. Never overwrite it or
+        # hand this one its settings (backup mode, token, approval floor).
+        raise ConfigError(f"an instance named {found.name!r} already manages {entry.get('dir')}. "
+                          "Choose another name with --name.")
     entry.update(found.instance)
     if token_file:
         entry["token_file"] = token_file
@@ -161,8 +173,8 @@ def merge(existing: Optional[str], found: Detected, *, token_file: Optional[str]
     data["instances"] = instances
     cfg = parse_config(data)  # raises ConfigError with the model's own message
     text = ("# /etc/pinpoint-updater/instances.yml (root:pinpoint-updater, 0640)\n"
-            "# Written by `pinpoint-updater add-instance`; safe to edit. Re-running it\n"
-            "# updates one instance and leaves the rest of this file alone.\n"
+            "# Written by `pinpoint-updater add-instance`. Edits are kept when it runs\n"
+            "# again (it updates one instance); comments are not.\n"
             + yaml.safe_dump(data, sort_keys=False, default_flow_style=False))
     return text, cfg
 

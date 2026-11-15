@@ -43,17 +43,22 @@ anything (`--dry-run` stops after the plan; `--yes` skips the question). Then it
 
 1. installs **cosign v2.6.5** to `/usr/local/bin`, refusing it unless the
    download matches the SHA-256 pinned in the script;
-2. creates the `pinpoint-updater` system user (no login, no home), whose only
-   privilege is the `docker` group;
-3. installs the updater into its own virtualenv under `/opt/pinpoint-updater`,
-   with every dependency from [`requirements.lock`](requirements.lock) checked
-   by hash (`--require-hashes`) and nothing else fetched;
+2. creates the `pinpoint-updater` system user (no login, no home) and adds it
+   to the `docker` group. That group can start any container, which is as good
+   as root on the host: it is what lets the updater swap images, and the plan
+   says so before you confirm;
+3. installs the updater into its own virtualenv under `/opt/pinpoint-updater`:
+   every dependency from [`requirements.lock`](requirements.lock) as a wheel
+   checked by hash (`--require-hashes --only-binary=:all:`), with pip's config
+   files and `PIP_*` variables ignored, and the updater itself built from this
+   checkout without fetching anything;
 4. **detects the instance from its running containers**: compose project,
    compose files, env file and loopback ports. No YAML to write;
-5. gives the updater user write access to that instance directory and its
-   `release.lock` and read access to its env and compose files (ACLs), plus
-   traverse access on the parent directories that need it, and lists each one
-   in the plan first;
+5. gives the updater user write access to that instance directory (it writes
+   `release.lock` and a lock file there) and read access to its env file,
+   which holds the database password and `SECRET_KEY`, and its compose files
+   (ACLs), plus traverse access on the parent directories that need it, and
+   lists each one in the plan first. It refuses symlinks for these files;
 6. asks for the console token (Admin Console → Version Control → *Updater
    connection* → *Create token*), or takes `--token-file`; it is stored next to
    the instance, mode 600, owned by the updater user. Skip it to upgrade from
@@ -64,9 +69,17 @@ anything (`--dry-run` stops after the plan; `--yes` skips the question). Then it
 8. runs `pinpoint-updater doctor`.
 
 Re-run it to update the updater or to add another instance (`--instance`
-again; other instances in the config are left alone). Remove it with
-`sudo updater/install.sh --uninstall` (add `--purge` to delete the config and
-logs). Running instances are never touched by installing or removing it.
+again; other instances in the config are left alone, and a name already used
+by another directory is refused: pick one with `--name`). If an updater pass
+is running, it stops and asks you to try again.
+Remove it with `sudo updater/install.sh --uninstall` (add `--purge` to delete
+the config and logs). Uninstalling deletes each `updater.token`, gives
+`release.lock` back to its directory's owner and removes every ACL it added;
+revoke the token in the console too. Running instances are never touched by
+installing or removing it.
+
+The images the updater deploys are verified by cosign; the updater code
+itself is not, because it runs from your checkout. Install from a release tag.
 
 Requirements: Linux with systemd, Docker, Python 3.11+ with `venv`, and `acl`
 (`apt install python3-venv acl` on Debian and Ubuntu). The instance must already
@@ -203,8 +216,12 @@ masked in every log line and report.
   every compose file and both env files. Inherited `COMPOSE_*` variables are
   scrubbed. There is no shell (argv lists only) and one flock per instance.
 - **The updater itself is root-equivalent** through the docker group. That is
-  why it is small, has no network listener, runs under a strict systemd
-  sandbox, and only reads its config and credentials from root-owned files.
+  why it is small, has no network listener and runs under a strict systemd
+  sandbox. The sandbox limits what a bug in the updater can do; it does not
+  contain a compromised updater, which could start a container that mounts the
+  host. Its config is root-owned and read-only to it; its console token is a
+  file it owns, mode 600; it can write the instance directory and read the
+  instance's env file.
 
 ## The console channel
 

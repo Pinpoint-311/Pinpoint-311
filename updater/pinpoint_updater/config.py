@@ -26,6 +26,9 @@ PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 SERVICE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 # Release tags land in registry URL paths; keep them to the registry's grammar.
 TAG_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
+# Instance paths end up in a systemd drop-in (ReadWritePaths=) and in ACLs set
+# by root: no whitespace, newlines, '%' specifiers or other surprises.
+SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9._/@+-]+$")
 
 DEFAULT_CONFIG_PATH = Path("/etc/pinpoint-updater/instances.yml")
 
@@ -249,6 +252,16 @@ class InstanceConfig(_Strict):
     def _abs_dir(cls, v: Path) -> Path:
         if not v.is_absolute():
             raise ValueError("dir must be an absolute path")
+        if not SAFE_PATH_RE.match(str(v)) or ".." in v.parts:
+            raise ValueError("dir may contain only letters, digits and . _ / @ + - (no spaces or '..')")
+        return v
+
+    @field_validator("compose", "env_file", "lock_file", "token_file")
+    @classmethod
+    def _safe_paths(cls, v):
+        for p in ([v] if isinstance(v, str) else v or []):
+            if not SAFE_PATH_RE.match(p) or ".." in Path(p).parts:
+                raise ValueError(f"{p!r}: paths may contain only letters, digits and . _ / @ + - (no spaces or '..')")
         return v
 
     @field_validator("app_url", "api_url")

@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 
+import yaml
+
 from pinpoint_updater import __version__, exitcodes, steps
 from pinpoint_updater.config import DEFAULT_CONFIG_PATH, ConfigError, UpdaterConfig, load_config
 from pinpoint_updater.engine import Engine, InstanceNotReady
@@ -119,7 +121,7 @@ def _setup_command(args) -> int:
         return exitcodes.OK if all(c.ok for c in checks) else exitcodes.REFUSED
     try:
         found = onboarding.detect(args.dir)
-    except (onboarding.DetectError, OSError, subprocess.SubprocessError) as exc:
+    except (onboarding.DetectError, OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as exc:
         print(f"pinpoint-updater: {exc}", file=sys.stderr)
         return exitcodes.USAGE
     if args.command == "detect":
@@ -127,10 +129,10 @@ def _setup_command(args) -> int:
         return exitcodes.OK
     if args.name:
         found.name = args.name
-    existing = args.config.read_text() if args.config.exists() else None
     try:
+        existing = args.config.read_text() if args.config.exists() else None
         text, cfg = onboarding.merge(existing, found, token_file=args.token_file)
-    except ConfigError as exc:
+    except (ConfigError, OSError, yaml.YAMLError) as exc:
         print(f"pinpoint-updater: {exc}", file=sys.stderr)
         return exitcodes.USAGE
     dropin = onboarding.dropin_text(cfg)

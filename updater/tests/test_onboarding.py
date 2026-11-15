@@ -145,3 +145,49 @@ def test_doctor_on_a_broken_config_says_why(tmp_path):
     p.write_text("instances: {}\n")
     checks = onboarding.doctor(p)
     assert len(checks) == 1 and not checks[0].ok
+
+
+def test_merge_refuses_a_name_another_directory_uses(tmp_path):
+    a = _instance_dir(tmp_path)
+    text, _ = onboarding.merge(None, onboarding.detect(a, docker=_fake_docker(a)))
+    data = yaml.safe_load(text)
+    data["instances"]["springfield"]["backup"] = {"mode": "off"}
+    b = tmp_path / "other" / "springfield"
+    b.parent.mkdir()
+    a.rename(b)
+    a = _instance_dir(tmp_path)  # the first town is still there
+    with pytest.raises(ConfigError, match="--name"):
+        onboarding.merge(yaml.safe_dump(data), onboarding.detect(b, docker=_fake_docker(b)))
+
+
+def test_detect_names_the_instance_after_its_project_not_the_checkout(tmp_path):
+    d = tmp_path / "Pinpoint-311"
+    (d / "release").mkdir(parents=True)
+    (d / "release.lock").write_text("")
+    (d / ".env.springfield").write_text("")
+    found = onboarding.detect(d, docker=_fake_docker(d))
+    assert found.name == "springfield"
+
+
+def test_detect_refuses_a_stack_that_uses_another_release_lock(tmp_path):
+    d = _instance_dir(tmp_path)
+    docker = _fake_docker(d, env_files=[str(d / ".env.springfield"), str(d / "nested" / "release.lock")])
+    with pytest.raises(onboarding.DetectError, match="release.lock"):
+        onboarding.detect(d, docker=docker)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("dir", "/srv/a\nExecStartPre=+/bin/sh"),
+    ("dir", "/srv/my town"),
+    ("dir", "/srv/%h"),
+    ("dir", "/srv/../etc"),
+    ("env_file", "../../etc/shadow"),
+    ("compose", ["release/docker-compose.yml", "x\ny"]),
+    ("token_file", "a b"),
+])
+def test_paths_that_could_reach_systemd_or_acls_are_refused(tmp_path, field, value):
+    d = _instance_dir(tmp_path)
+    found = onboarding.detect(d, docker=_fake_docker(d))
+    found.instance[field] = value
+    with pytest.raises(ConfigError):
+        onboarding.merge(None, found)
