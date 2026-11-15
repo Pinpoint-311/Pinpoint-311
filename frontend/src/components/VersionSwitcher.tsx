@@ -435,8 +435,8 @@ export function VersionControlPanel({ managed = false }: { managed?: boolean }) 
                 </section>
             ) : connected ? (
                 <>
-                    {/* Active request with its live step list */}
-                    {active && (
+                    {/* Active request with its live step list (a waiting one shows under Waiting) */}
+                    {active && !pending.some(p => p.id === active.id) && (
                         <section aria-labelledby={`${ids}-active`} className="rounded-xl bg-white/5 border border-white/10 p-4 space-y-3">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h3 id={`${ids}-active`} className="font-semibold">#{active.id} {describe(active)}</h3>

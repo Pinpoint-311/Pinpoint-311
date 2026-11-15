@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useCallback, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X } from 'lucide-react';
 
@@ -161,7 +162,9 @@ export const Modal: React.FC<ModalProps> = ({
         };
     }, [isOpen, handleKeyDown]);
 
-    return (
+    // Rendered at the end of <body>: a modal opened from inside a transformed
+    // ancestor (the admin sidebar) would otherwise be sized and placed within it.
+    return createPortal(
         <AnimatePresence>
             {isOpen && (
                 <>
@@ -234,7 +237,8 @@ export const Modal: React.FC<ModalProps> = ({
                     </div>
                 </>
             )}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body,
     );
 };
 
