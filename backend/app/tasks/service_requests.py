@@ -902,8 +902,8 @@ def send_department_notification(request_id: int, department_email: str = None):
                         # and a line that restates the heading is a line the
                         # reader has to skip before reaching the address.
                         blocks=[
-                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
-                                   eyebrow="New request assigned to you",
+                            L.hero("New request assigned to you",
+                                   subtitle=f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
                                    status=f"New · {request.service_request_id}", step=0,
                                    dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                             L.fields([
@@ -952,8 +952,8 @@ New request: {request.service_name}
                     primary_color=primary_color,
                     preheader=f"{request.service_request_id} - {request.service_name}",
                     blocks=[
-                        L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
-                               eyebrow="New service request",
+                        L.hero("New service request",
+                               subtitle=f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
                                status=f"New · {request.service_request_id}", step=0,
                                    dates=await _step_dates(db, request, getattr(settings, "timezone", None))),
                         L.fields([
@@ -1177,7 +1177,8 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
                 is_tagged = staff.id in tagged and not (actor and staff.username == actor)
                 if is_tagged:
                     send_email = True
-                this_label = "You were tagged" if is_tagged else label
+                this_label = ("You were tagged" if is_tagged
+                              else f"Status: {status_text}" if event == "status_changes" else label)
 
                 if send_email and staff.email:
                     message = L.build_email(
@@ -1192,8 +1193,8 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
                         # it -- a fragment assembled in English word order that
                         # said no more than the heading already had.
                         blocks=[
-                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
-                                   eyebrow=this_label,
+                            L.hero(this_label,
+                                   subtitle=f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
                                    status=f"{status_text} · {request.service_request_id}",
                                    step={"open": 0, "in_progress": 1, "closed": 2}.get(
                                        getattr(request.status, "value", request.status)),
@@ -1326,8 +1327,8 @@ def notify_staff_of_assignment(request_id: int, actor: str = None):
                         primary_color=primary_color,
                         preheader=f"{label} - {request.service_request_id}",
                         blocks=[
-                            L.hero(f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
-                                   eyebrow=label,
+                            L.hero(label,
+                                   subtitle=f"{request.service_name}" + (f" at {request.address}" if request.address else ""),
                                    status=f"{status_text} · {request.service_request_id}",
                                    step={"open": 0, "in_progress": 1, "closed": 2}.get(
                                        getattr(request.status, "value", request.status)),

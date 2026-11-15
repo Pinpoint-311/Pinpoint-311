@@ -379,10 +379,14 @@ DEFAULT_STEPS = ("Open", "In progress", "Closed")
 
 
 def hero(title: str, eyebrow: Optional[str] = None, status: Optional[str] = None,
-         step: Optional[int] = None, tone: str = "info",
+         step: Optional[int] = None, tone: str = "info", subtitle: Optional[str] = None,
          steps: Sequence[str] = DEFAULT_STEPS,
          dates: Optional[Sequence[Optional[str]]] = None) -> Dict[str, Any]:
     """The top of every email: what this is, in one headline.
+
+    The headline is what happened -- "You were tagged", "Request received" --
+    because that is what the reader needs first. `subtitle` is the line under
+    it saying what it happened to ("Pothole at 12 Main St").
 
     `eyebrow` is the small line above it ("Update on your request"). `step`
     (0, 1 or 2) adds the timeline -- Open, In progress, Closed, in the staff
@@ -392,6 +396,7 @@ def hero(title: str, eyebrow: Optional[str] = None, status: Optional[str] = None
     layout promotes the first heading, or failing that the subject.
     """
     return {"type": "hero", "title": str(title), "eyebrow": eyebrow, "status": status,
+            "subtitle": None if not subtitle else str(subtitle),
             "step": None if step is None else max(0, min(len(steps) - 1, int(step))),
             "tone": tone if tone in TONES else "info", "steps": [str(x) for x in steps],
             "dates": [None if d is None else str(d) for d in (dates or [])]}
@@ -1018,7 +1023,10 @@ def render_html(
                f'{esc(top["eyebrow"])}</p>') if top.get("eyebrow") else ""
     headline = (f'<tr><td style="padding:0 0 20px 0;">{eyebrow}'
                 f'<h1 class="es-text es-h1" style="{_text(LIGHT["text"], 26, "700", "1.25", "-.2px")}{_BREAK}">'
-                f'{_no_detect(esc(top["title"]))}</h1></td></tr>')
+                f'{_no_detect(esc(top["title"]))}</h1>'
+                + (f'<p class="es-text" style="{_text(LIGHT["text"], 17, "500", "1.45")}padding-top:8px;{_BREAK}">'
+                   f'{_no_detect(esc(top["subtitle"]))}</p>' if top.get("subtitle") else "")
+                + '</td></tr>')
     timeline = _timeline_html(top, accent, rtl)
 
     return f"""<!DOCTYPE html>
@@ -1120,7 +1128,10 @@ def _block_text(block: Dict[str, Any]) -> List[str]:
         out = []
         if block.get("eyebrow"):
             out.append(block["eyebrow"])
-        out += [block["title"], ""]
+        out.append(block["title"])
+        if block.get("subtitle"):
+            out.append(block["subtitle"])
+        out.append("")
         if block.get("step") is not None:
             dates = block.get("dates") or []
             for i, n in enumerate(block["steps"]):
