@@ -201,15 +201,21 @@ jobs:
       # The same stamp as build args: the Dockerfiles write them as labels too
       # (so a local build carries them) and the backend exports them as the
       # environment variables /api/health/quick reports.
+      # Values reach the script through env, never ${{ }} inside run: a tag
+      # name is pusher-controlled text and this job can sign.
       - name: Assemble build args
         id: args
+        env:
+          STAMP_VERSION: ${{ needs.stamp.outputs.version }}
+          STAMP_DB_REVISION: ${{ needs.stamp.outputs.db_revision }}
+          STAMP_MIN_DB_REVISION: ${{ needs.stamp.outputs.min_db_revision }}
         run: |
           {
             echo "build_args<<EOF"
-            echo "PINPOINT_VERSION=${{ needs.stamp.outputs.version }}"
-            echo "GIT_SHA=${{ github.sha }}"
-            echo "DB_REVISION=${{ needs.stamp.outputs.db_revision }}"
-            echo "MIN_DB_REVISION=${{ needs.stamp.outputs.min_db_revision }}"
+            echo "PINPOINT_VERSION=${STAMP_VERSION}"
+            echo "GIT_SHA=${GITHUB_SHA}"
+            echo "DB_REVISION=${STAMP_DB_REVISION}"
+            echo "MIN_DB_REVISION=${STAMP_MIN_DB_REVISION}"
             # Daily: the gha layer cache must not stand in for today's OS
             # security updates (see the Dockerfiles).
             echo "SECURITY_REFRESH=$(date -u +%Y-%m-%d)"

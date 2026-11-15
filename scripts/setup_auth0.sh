@@ -255,8 +255,11 @@ fi
 log_info "Updating system secrets in database..."
 
 # Create a temporary Python script to update the database
-python3 - <<PYTHON_SCRIPT
+# Values go in through the environment and the heredoc is quoted, so a quote
+# or $ in a secret can neither break nor change the script.
+AUTH0_DOMAIN="$AUTH0_DOMAIN" CLIENT_ID="$CLIENT_ID" CLIENT_SECRET="$CLIENT_SECRET" python3 - <<'PYTHON_SCRIPT'
 import asyncio
+import os
 import sys
 sys.path.append('/app')
 
@@ -269,9 +272,9 @@ async def update_secrets():
     async with AsyncSessionLocal() as db:
         # Update or create secrets
         secrets_data = {
-            "AUTH0_DOMAIN": "$AUTH0_DOMAIN",
-            "AUTH0_CLIENT_ID": "$CLIENT_ID",
-            "AUTH0_CLIENT_SECRET": "$CLIENT_SECRET"
+            "AUTH0_DOMAIN": os.environ["AUTH0_DOMAIN"],
+            "AUTH0_CLIENT_ID": os.environ["CLIENT_ID"],
+            "AUTH0_CLIENT_SECRET": os.environ["CLIENT_SECRET"]
         }
         
         for key, value in secrets_data.items():

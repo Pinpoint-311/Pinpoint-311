@@ -452,6 +452,45 @@ apifuzzer_fuzz:
 
 # ---------------------------------------------------------------- release ----
 
+# The stamp (schema window, release type) is worked out here, in a job with
+# no signing token, so the job that signs installs nothing from PyPI.
+release-stamp:
+  stage: release
+  image: $PYTHON_IMAGE
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/ && $CI_COMMIT_REF_PROTECTED == "true" && $PINPOINT_RELEASE_FROM_GITLAB == "true"
+  needs: [backend-tests, frontend-checks, trivy-fs, trivy-image]
+  script:
+    - |
+      set -eu
+      apt-get update -qq && apt-get install -y -qq git >/dev/null
+      git config --global --add safe.directory "$CI_PROJECT_DIR"
+      # "Release-Type: security" in the tag's message (scripts/release-type.sh).
+      # A release tag without one stops here, before anything is built.
+      RELEASE_TYPE="$(RELEASE_TAG_MESSAGE="${CI_COMMIT_TAG_MESSAGE:-}" scripts/release-type.sh "$CI_COMMIT_TAG")"
+      python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet 'alembic>=1.13'
+      set -- $(cd backend && /tmp/venv/bin/python - <<'PY'
+      from alembic.config import Config
+      from alembic.script import ScriptDirectory
+      script = ScriptDirectory.from_config(Config("alembic.ini"))
+      heads = script.get_heads()
+      if len(heads) != 1:
+          raise SystemExit(f"expected exactly one alembic head, found {heads}")
+      print(heads[0], script.get_revision(heads[0]).down_revision or heads[0])
+      PY
+      )
+      DB_REVISION="$1"; PREV_REVISION="$2"
+      MIN_DB_REVISION="$(grep -v '^[[:space:]]*#' backend/MIN_DB_REVISION 2>/dev/null | tr -d '[:space:]' || true)"
+      {
+        echo "DB_REVISION=$DB_REVISION"
+        echo "MIN_DB_REVISION=${MIN_DB_REVISION:-$PREV_REVISION}"
+        echo "RELEASE_TYPE=$RELEASE_TYPE"
+      } > stamp.env
+      cat stamp.env
+  artifacts:
+    reports:
+      dotenv: stamp.env
+
 release-images:
   extends: .docker
   stage: release
@@ -466,7 +505,7 @@ release-images:
     # project settings is the real control; this catches a lapse in it.)
     - if: $CI_COMMIT_TAG =~ /^v/ && $CI_COMMIT_REF_PROTECTED == "true" && $PINPOINT_RELEASE_FROM_GITLAB == "true"
   # needs: the whole gate, by name, so a failure in any of them stops here.
-  needs: [backend-tests, frontend-checks, trivy-fs, trivy-image]
+  needs: [backend-tests, frontend-checks, trivy-fs, trivy-image, release-stamp]
   id_tokens:
     SIGSTORE_ID_TOKEN:
       aud: sigstore
@@ -476,29 +515,11 @@ release-images:
   script:
     - |
       set -eu
-      apk add --no-cache bash git python3 py3-pip >/dev/null
+      apk add --no-cache python3 >/dev/null
       VERSION="${CI_COMMIT_TAG#v}"
       IMAGE="$CI_REGISTRY_IMAGE/$COMPONENT"
-      # "Release-Type: security" in the tag's message (scripts/release-type.sh).
-      # A release tag without one stops here; it goes into the signed images.
-      RELEASE_TYPE="$(RELEASE_TAG_MESSAGE="${CI_COMMIT_TAG_MESSAGE:-}" scripts/release-type.sh "$CI_COMMIT_TAG")"
-
-      # Schema window, derived exactly as build-publish.yml does it.
-      python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet 'alembic>=1.13'
-      set -- $(cd backend && /tmp/venv/bin/python - <<'PY'
-      from alembic.config import Config
-      from alembic.script import ScriptDirectory
-      script = ScriptDirectory.from_config(Config("alembic.ini"))
-      heads = script.get_heads()
-      if len(heads) != 1:
-          raise SystemExit(f"expected exactly one alembic head, found {heads}")
-      print(heads[0], script.get_revision(heads[0]).down_revision or heads[0])
-      PY
-      )
-      DB_REVISION="$1"; PREV_REVISION="$2"
-      MIN_DB_REVISION="$(grep -v '^[[:space:]]*#' backend/MIN_DB_REVISION 2>/dev/null | tr -d '[:space:]' || true)"
-      MIN_DB_REVISION="${MIN_DB_REVISION:-$PREV_REVISION}"
-      echo "version=$VERSION db_revision=$DB_REVISION min_db_revision=$MIN_DB_REVISION"
+      # DB_REVISION, MIN_DB_REVISION and RELEASE_TYPE come from release-stamp.
+      echo "version=$VERSION db_revision=$DB_REVISION min_db_revision=$MIN_DB_REVISION release_type=${RELEASE_TYPE:-none}"
 
       # cosign from its own signed image, pinned by digest.
       docker create --name cosign "$COSIGN_IMAGE" >/dev/null

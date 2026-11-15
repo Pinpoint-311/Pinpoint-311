@@ -88,22 +88,30 @@ jobs:
           EOF
 
       - name: Run k6 Load Test
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_url }}
+          VUS: ${{ github.event.inputs.vus }}
+          DURATION: ${{ github.event.inputs.duration }}
         run: |
           k6 run load-test.js \
-            -e TARGET_URL=${{ github.event.inputs.target_url }} \
-            -e VUS=${{ github.event.inputs.vus }} \
-            -e DURATION=${{ github.event.inputs.duration }} \
+            -e TARGET_URL="$TARGET_URL" \
+            -e VUS="$VUS" \
+            -e DURATION="$DURATION" \
             --out json=results.json \
             --summary-export=summary.json
 
       - name: Generate Summary
         if: always()
+        env:
+          TARGET_URL: ${{ github.event.inputs.target_url }}
+          VUS: ${{ github.event.inputs.vus }}
+          DURATION: ${{ github.event.inputs.duration }}
         run: |
           echo "## Load Test Results" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Target:** ${{ github.event.inputs.target_url }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Virtual Users:** ${{ github.event.inputs.vus }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Duration:** ${{ github.event.inputs.duration }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Target:** ${TARGET_URL}" >> $GITHUB_STEP_SUMMARY
+          echo "**Virtual Users:** ${VUS}" >> $GITHUB_STEP_SUMMARY
+          echo "**Duration:** ${DURATION}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
           if [ -f summary.json ]; then

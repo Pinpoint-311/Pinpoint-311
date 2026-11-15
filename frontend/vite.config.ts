@@ -16,6 +16,8 @@ export default defineConfig({
     },
     build: {
         outDir: 'dist',
-        sourcemap: true,
+        // No source maps in the served build: nothing uploads them, and public
+        // maps hand out the full unminified source.
+        sourcemap: false,
     },
 })
