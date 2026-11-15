@@ -16,6 +16,7 @@ Image moderation is handled by the AI photo assessment
 provider is configured. Text is always screened, with or without AI.
 """
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -122,7 +123,9 @@ async def screen_text(text: str) -> ModerationResult:
     """Always-on better-profanity scan, plus the cloud text moderator layered on
     top when configured (catches contextual toxicity/threats a wordlist misses).
     Returns the stronger verdict; cloud failures fall back to the local scan."""
-    base = scan_text(text)
+    # In a thread: the word-list scan is CPU-bound and linear in the text, and
+    # on the loop it stalls every other request the worker is serving.
+    base = await asyncio.to_thread(scan_text, text)
     try:
         from app.services import cloud_moderation
         cloud = await cloud_moderation.moderate_text(text)

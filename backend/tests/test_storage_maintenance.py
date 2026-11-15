@@ -273,6 +273,38 @@ def test_no_cloud_kms_is_not_reported_as_a_problem(monkeypatch):
     assert "not reachable" not in result["message"]
 
 
+def test_pii_fallbacks_are_counted_and_shown(monkeypatch):
+    """encrypt_pii falls back to the local key rather than fail a submission;
+    the count is the only trace an admin gets of it."""
+    pytest.importorskip("fastapi")
+    from app.core import encryption, pii_crypto
+
+    def broken(_):
+        raise RuntimeError("kms down")
+
+    monkeypatch.setattr(encryption, "_pii_fallbacks", 0)
+    monkeypatch.setattr(pii_crypto, "encrypt", broken)
+    monkeypatch.setattr(encryption, "_kms_required", lambda: False)
+    monkeypatch.setattr(encryption, "encrypt", lambda v: "fernet:" + v)
+    assert encryption.encrypt_pii("a@b.org") == "fernet:a@b.org"
+    assert encryption.encrypt_pii("c@d.org") == "fernet:c@d.org"
+    assert encryption.pii_fallback_count() == 2
+
+    result = _kms_check(monkeypatch, wrapped_by="azure", selected="azure")
+    assert result["status"] == "fallback"
+    assert result["pii_fallbacks"] == 2
+    assert "PII fell back to the local key 2 times" in result["message"]
+
+
+def test_no_fallbacks_leaves_the_check_as_it_was(monkeypatch):
+    pytest.importorskip("fastapi")
+    from app.core import encryption
+    monkeypatch.setattr(encryption, "_pii_fallbacks", 0)
+    result = _kms_check(monkeypatch, wrapped_by="azure", selected="azure")
+    assert result["status"] == "healthy"
+    assert "pii_fallbacks" not in result
+
+
 @pytest.mark.parametrize("provider,label", [
     ("google", "Google Secret Manager"),
     ("azure", "Azure Key Vault"),

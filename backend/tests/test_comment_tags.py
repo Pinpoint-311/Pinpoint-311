@@ -27,12 +27,15 @@ class _Result:
 class _DB:
     """Answers the three selects create_comment makes, in order."""
 
-    def __init__(self, users=(), departments=(), existing=()):
+    def __init__(self, users=(), departments=(), existing=(), my_departments=()):
         self.answers = [list(users), list(departments), list(existing)]
+        self.my_departments = list(my_departments)
         self.added = []
 
     async def execute(self, query):
         text = str(query)
+        if "FROM user_departments" in text:
+            return _Result(self.my_departments)
         if "request_access_grants" in text:
             return _Result(self.answers[2])
         if "FROM departments" in text:
@@ -167,3 +170,68 @@ async def test_old_schema_skips_the_tag_clause(tmp_path):
         clauses = await department_scope_filters(db, _Row(id=3, username="jo", role="staff"))
     assert "request_access_grants" not in str(clauses[0])
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_tagging_yourself_or_your_own_department_grants_nothing(queued):
+    """Otherwise a staffer could tag themselves on every unrouted report and
+    keep seeing them after they are routed to another department."""
+    db = _DB(users=[_Row(id=9, username="clerk")], departments=[_Row(id=4, name="Parks")], my_departments=[4])
+    await comments_api.create_comment(
+        5, RequestCommentCreate(content="@me @Parks", visibility="internal",
+                                mention_user_ids=[9], mention_department_ids=[4]),
+        db=db, current_user=_clerk())
+    assert not [o for o in db.added if isinstance(o, RequestAccessGrant)]
+    # The department is still emailed: a tag is addressed to them.
+    staff = [c for c in queued if c[0] == "notify_staff_of_activity"]
+    assert staff[0][2]["tagged_department_ids"] == [4]
+
+
+class _DeleteDB:
+    def __init__(self, comment):
+        self.comment, self.added, self.deleted, self.statements = comment, [], [], []
+
+    async def execute(self, query):
+        self.statements.append(str(query))
+        if str(query).startswith("DELETE FROM request_access_grants"):
+            return _Result([11, 12])
+        return _Single(self.comment)
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def delete(self, obj):
+        self.deleted.append(obj)
+
+    async def commit(self):
+        pass
+
+
+class _Single:
+    def __init__(self, obj):
+        self.obj = obj
+
+    def scalar_one_or_none(self):
+        return self.obj
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_note_takes_its_tag_access_with_it_and_is_audited(queued):
+    note = _Row(id=40, user_id=9, visibility="internal", service_request_id=5)
+    db = _DeleteDB(note)
+    await comments_api.delete_comment(5, 40, db=db, current_user=_clerk())
+    assert any(q.startswith("DELETE FROM request_access_grants") and "comment_id" in q for q in db.statements)
+    assert db.deleted == [note]
+    audit = [o for o in db.added if type(o).__name__ == "RequestAuditLog"][0]
+    assert audit.action == "comment_deleted" and audit.actor_name == "clerk"
+    assert audit.extra_data == {"comment_id": 40, "access_grants_removed": 2}
+
+
+@pytest.mark.asyncio
+async def test_a_note_outside_your_scope_cannot_be_deleted(monkeypatch):
+    async def nothing(db, user, **kw):
+        return None
+    monkeypatch.setattr(comments_api, "scoped_request", nothing)
+    with pytest.raises(HTTPException) as err:
+        await comments_api.delete_comment(5, 40, db=_DeleteDB(None), current_user=_clerk())
+    assert err.value.status_code == 404

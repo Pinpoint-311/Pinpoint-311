@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     # Initial Admin
     initial_admin_user: str = "admin"
     initial_admin_email: str = "admin@example.com"
+    # Okta and generic OIDC sign in only an email the issuer marks verified
+    # (email_verified: true). Set this when the issuer is a managed directory
+    # that issues every address itself and omits the claim; never for one
+    # with self-signup.
+    oidc_trust_unverified_email: bool = False
     initial_admin_password: str = "admin123"  # Only used for legacy bootstrap, not a login password
     
     # Google Vertex AI

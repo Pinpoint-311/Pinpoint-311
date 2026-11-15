@@ -9,7 +9,7 @@ from typing import List
 from app.db.session import get_db
 from app.models import Department, RequestAccessGrant, RequestAuditLog, RequestComment, User
 from app.schemas import RequestCommentCreate, RequestCommentResponse
-from app.core.auth import get_current_user, get_current_staff
+from app.core.auth import get_current_admin, get_current_staff
 from app.api.scoping import scoped_request
 from app.services.enqueue import enqueue
 
@@ -86,7 +86,19 @@ async def create_comment(
     )
     
     db.add(comment)
-    if tagged_users or tagged_departments:
+    # A tag still emails whoever it names; it grants access only to people who
+    # are not already in on it. The author never grants themselves anything:
+    # tagging yourself or your own department on a report you can see today
+    # would otherwise keep it visible after it is routed elsewhere.
+    my_depts = set()
+    if tagged_departments:
+        from app.models import user_departments
+        my_depts = set((await db.execute(
+            select(user_departments.c.department_id).where(user_departments.c.user_id == current_user.id)
+        )).scalars().all())
+    grant_users = [u for u in tagged_users if u.id != current_user.id]
+    grant_departments = [d for d in tagged_departments if d.id not in my_depts]
+    if grant_users or grant_departments:
         await db.flush()
         existing = (await db.execute(
             select(RequestAccessGrant.user_id, RequestAccessGrant.department_id)
@@ -94,11 +106,11 @@ async def create_comment(
         )).all()
         have_users = {u for u, _ in existing if u}
         have_depts = {d for _, d in existing if d}
-        for u in tagged_users:
+        for u in grant_users:
             if u.id not in have_users:
                 db.add(RequestAccessGrant(service_request_id=request_id, user_id=u.id,
                                           comment_id=comment.id, granted_by=current_user.username))
-        for d in tagged_departments:
+        for d in grant_departments:
             if d.id not in have_depts:
                 db.add(RequestAccessGrant(service_request_id=request_id, department_id=d.id,
                                           comment_id=comment.id, granted_by=current_user.username))
@@ -135,7 +147,9 @@ async def create_comment(
             send_comment_notification_task,
             request_id,
             current_user.full_name or current_user.username,
-            comment_data.content
+            # The id, not the text: broker messages sit in Redis and the
+            # worker's logs, out of reach of the retention scrub.
+            comment.id,
         )
 
         # Mirror the comment to linked govtech platforms
@@ -164,9 +178,16 @@ async def delete_comment(
     request_id: int,
     comment_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_staff)
 ):
-    """Delete a comment (only owner or admin can delete)"""
+    """Delete a comment (only owner or admin can delete).
+
+    Recorded on the request's audit trail (who, which comment, internal or
+    public; not the text, which retention must be able to erase), and any
+    access its @ tags granted goes with it.
+    """
+    if not await scoped_request(db, current_user, record_id=request_id):
+        raise HTTPException(status_code=404, detail="Comment not found")
     result = await db.execute(
         select(RequestComment)
         .where(RequestComment.id == comment_id)
@@ -181,7 +202,65 @@ async def delete_comment(
     if comment.user_id != current_user.id and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Not authorized to delete this comment")
     
+    from sqlalchemy import delete as sql_delete
+    revoked = (await db.execute(
+        sql_delete(RequestAccessGrant).where(RequestAccessGrant.comment_id == comment.id)
+        .returning(RequestAccessGrant.id)
+    )).scalars().all()
+    db.add(RequestAuditLog(
+        service_request_id=request_id,
+        action="comment_deleted",
+        old_value=comment.visibility,
+        actor_type="staff",
+        actor_name=current_user.username,
+        extra_data={"comment_id": comment.id, "access_grants_removed": len(revoked)},
+    ))
     await db.delete(comment)
     await db.commit()
-    
+
     return {"message": "Comment deleted"}
+
+
+@router.get("/{request_id}/access-grants")
+async def list_access_grants(
+    request_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin)
+):
+    """Who was given access to this request by an @ tag (admin)."""
+    rows = (await db.execute(
+        select(RequestAccessGrant, User.username, Department.name)
+        .outerjoin(User, User.id == RequestAccessGrant.user_id)
+        .outerjoin(Department, Department.id == RequestAccessGrant.department_id)
+        .where(RequestAccessGrant.service_request_id == request_id)
+        .order_by(RequestAccessGrant.id)
+    )).all()
+    return [{"id": g.id, "user": username, "department": dept, "comment_id": g.comment_id,
+             "granted_by": g.granted_by, "created_at": g.created_at.isoformat() if g.created_at else None}
+            for g, username, dept in rows]
+
+
+@router.delete("/{request_id}/access-grants/{grant_id}")
+async def revoke_access_grant(
+    request_id: int,
+    grant_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_admin)
+):
+    """Take back access an @ tag gave (admin). Audited on the request."""
+    grant = (await db.execute(
+        select(RequestAccessGrant).where(RequestAccessGrant.id == grant_id)
+        .where(RequestAccessGrant.service_request_id == request_id)
+    )).scalar_one_or_none()
+    if not grant:
+        raise HTTPException(status_code=404, detail="Access grant not found")
+    db.add(RequestAuditLog(
+        service_request_id=request_id,
+        action="access_revoked",
+        actor_type="staff",
+        actor_name=current_user.username,
+        extra_data={"user_id": grant.user_id, "department_id": grant.department_id},
+    ))
+    await db.delete(grant)
+    await db.commit()
+    return {"message": "Access removed"}

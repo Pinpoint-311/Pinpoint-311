@@ -261,7 +261,9 @@ async def exchange_break_glass(
     if not user:
         user = User(
             username=username,
-            email=ops_actor if "@" in ops_actor else f"{username}@state-ops.invalid",
+            # Never the person's real address: an SSO login naming it would
+            # otherwise land in this admin account outside the time box.
+            email=f"state-ops-{pysecrets.token_hex(6)}@state-ops.invalid",
             full_name=f"State operations ({ops_actor})",
             role="admin",
             is_active=True,

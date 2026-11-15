@@ -171,19 +171,21 @@ def create_database_dump(output_path: str) -> bool:
         # Parse connection string: postgresql+asyncpg://user:pass@host/dbname
         # Convert to pg_dump format
         if "postgresql" in db_url:
-            # Remove async driver prefix
-            clean_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
+            # Password via PGPASSWORD, not argv (see app/db/pg_cli).
+            from app.db.pg_cli import libpq_target, scrub
+            clean_url, env, password = libpq_target(db_url)
             
             # Run pg_dump
             result = subprocess.run(
                 ["pg_dump", "-Fc", "-f", output_path, clean_url],
                 capture_output=True,
                 text=True,
+                env=env,
                 timeout=600  # 10 minute timeout
             )
             
             if result.returncode != 0:
-                logger.error(f"pg_dump failed: {result.stderr}")
+                logger.error(f"pg_dump failed: {scrub(result.stderr, password)[:500]}")
                 return False
             
             logger.info(f"Database dump created: {output_path}")
@@ -642,8 +644,9 @@ def restore_database_dump(dump_path: str) -> bool:
             logger.error("Invalid database URL format")
             return False
         
-        # Convert async driver URL to standard format
-        clean_url = db_url.replace("postgresql+asyncpg://", "postgresql://")
+        # Password via PGPASSWORD, not argv (see app/db/pg_cli).
+        from app.db.pg_cli import libpq_target, scrub
+        clean_url, env, password = libpq_target(db_url)
         
         # Run pg_restore
         result = subprocess.run(
@@ -660,6 +663,7 @@ def restore_database_dump(dump_path: str) -> bool:
             ],
             capture_output=True,
             text=True,
+            env=env,
             timeout=1800  # 30 minute timeout for large databases
         )
         
@@ -668,7 +672,7 @@ def restore_database_dump(dump_path: str) -> bool:
         # stderr") called every successful restore a failure. Judge by the
         # errors that remain once the harmless ones are set aside.
         if result.returncode != 0:
-            real = restore_errors(result.stderr)
+            real = restore_errors(scrub(result.stderr, password))
             if real:
                 logger.error("pg_restore failed: %s", "; ".join(real[:10]))
                 return False

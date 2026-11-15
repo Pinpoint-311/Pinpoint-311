@@ -106,11 +106,3 @@ def read_marker_from_data_uri(media: Optional[str]) -> Optional[dict]:
         return read_marker(base64.b64decode(payload, validate=False))
     except (binascii.Error, ValueError):
         return None
-
-
-def describe(marker: Optional[dict]) -> str:
-    """Staff-facing words for a marker: "AI-generated · ChatGPT"."""
-    if not marker:
-        return ""
-    text = "AI-generated" if marker.get("marker") == "generated" else "Edited with AI"
-    return f"{text} · {marker['tool']}" if marker.get("tool") else text

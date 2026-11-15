@@ -27,9 +27,12 @@ def test_a_pull_notifies_at_most_a_capped_number_of_residents():
 
 def test_notifications_skip_opt_outs_and_placeholder_addresses():
     from app.tasks import service_requests as sr
-    src = inspect.getsource(sr.send_branded_notification)
-    assert 'getattr(request, "contact_opt_out", False)' in src
-    assert '== "local"' in src
+    for task in (sr.send_branded_notification, sr.send_comment_notification_task):
+        src = inspect.getsource(task)
+        assert 'getattr(request, "contact_opt_out", False)' in src
+        assert "is_placeholder_email(request.email)" in src
+    assert sr.is_placeholder_email("manual-1@intake.local")
+    assert not sr.is_placeholder_email("resident@town.gov")
 
 
 def test_unticking_confirmation_records_an_opt_out():

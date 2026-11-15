@@ -159,7 +159,12 @@ async def test_the_public_tracker_is_told_how_many_and_never_which():
         async def execute(self, *a, **kw):
             return _Result()
 
-    payload = await open311.get_public_request_detail("REQ-1", db=_DB())
+    # Called directly, with no HTTP request for the per-caller limit to key on.
+    open311.limiter.enabled = False
+    try:
+        payload = await open311.get_public_request_detail(None, "REQ-1", db=_DB())
+    finally:
+        open311.limiter.enabled = True
 
     assert payload["photos_pending_review"] == 2
     assert payload["media_urls"] == []

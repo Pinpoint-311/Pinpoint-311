@@ -3335,10 +3335,14 @@ async def create_or_update_secret(
         },
     )
 
+    # Named fields only, never the value back, not even the ciphertext: the
+    # caller just typed it.
     return {
-        **secret.__dict__,
+        "id": secret.id,
+        "key_name": secret.key_name,
+        "description": secret.description,
+        "is_configured": secret.is_configured,
         "secret_manager": sm_success,
-        "_sa_instance_state": None  # Remove SQLAlchemy internal state
     }
 
 
@@ -3898,7 +3902,7 @@ async def export_for_public_records(
     opt-in by name, and choosing one is recorded.
     """
     from datetime import datetime, timezone
-    import csv
+    from app.core import csv_safe
     import io
 
     from fastapi.responses import StreamingResponse
@@ -3963,9 +3967,11 @@ async def export_for_public_records(
         },
         generated=generated,
     ):
-        output.write(line + "\n")
+        # One physical line each: a filter value with a newline in it would
+        # otherwise start an uncommented row of its own.
+        output.write(" ".join(line.splitlines()) + "\n")
 
-    writer = csv.writer(output)
+    writer = csv_safe.writer(output)
     writer.writerow(headers(chosen))
     for record in records:
         row = build_row(record, chosen)
@@ -4733,7 +4739,7 @@ async def _reporter_identity_available(db: AsyncSession) -> bool:
 @router.get("/heatmap-data", response_model=HeatmapDataResponse)
 async def get_heatmap_data(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_staff)
+    current_user: User = Depends(get_current_staff)
 ):
     """
     Return two sets of weighted coordinates for spatial bias detection:
@@ -4749,13 +4755,18 @@ async def get_heatmap_data(
     ciphertext differs on every row. Reports with no fingerprint are counted
     as anonymous, not as reporters. See services/reporter_bias.
     """
+    from app.api.scoping import department_scope_filters
     from app.services.reporter_bias import summarise
+
+    # Individual report locations, so staff see their departments' only, as
+    # on the request list. Only the town-wide (admin) answer is cached.
+    scope = await department_scope_filters(db, current_user)
 
     # Versioned: the payload's meaning changed, and a cached copy of the old
     # shape must not be served as the new one.
     cache_key = "heatmap_data:v2"
     try:
-        if redis_client:
+        if redis_client and not scope:
             cached = await redis_client.get(cache_key)
             if cached:
                 return json.loads(cached)
@@ -4771,13 +4782,14 @@ async def get_heatmap_data(
             ServiceRequest.deleted_at.is_(None),
             ServiceRequest.lat.isnot(None),
             ServiceRequest.long.isnot(None),
+            *scope,
         )
     )).all()
     result = summarise(rows, identity_available)
 
     # Cache for 5 minutes
     try:
-        if redis_client:
+        if redis_client and not scope:
             await redis_client.setex(cache_key, STATS_CACHE_TTL, json.dumps(result))
     except Exception:
         # Failing to cache costs the next caller a recompute. The result is
@@ -5876,8 +5888,13 @@ async def analytics_chat(
     context_used.append("system_settings")
     
     # ========== 2. All Requests — Sanitized (No PII) ==========
+    # Department-scoped for staff, as on the request list: the prompt quotes
+    # individual reports (summaries, flag reasons, areas), and the answer
+    # would otherwise relay other departments' reports to anyone with a login.
+    from app.api.scoping import department_scope_filters
     all_requests_result = await db.execute(
-        select(ServiceRequest).where(ServiceRequest.deleted_at.is_(None))
+        select(ServiceRequest).where(ServiceRequest.deleted_at.is_(None),
+                                     *await department_scope_filters(db, current_user))
     )
     all_requests = all_requests_result.scalars().all()
     context_used.append("all_service_requests")

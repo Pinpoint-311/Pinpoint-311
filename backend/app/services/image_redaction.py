@@ -45,6 +45,7 @@ import asyncio
 import base64
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -663,6 +664,17 @@ def _encode(raw: bytes, mime: str) -> str:
     return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
 
 
+# Pillow work (decode, rotate, resample, blur, re-encode) is about two seconds
+# of CPU on a 49 MP photo. On the event loop that froze every request the
+# single API worker was serving; here it runs in a thread, and two workers
+# keep a burst of uploads from taking every core.
+_PIXEL_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pixels")
+
+
+async def _off_loop(fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(_PIXEL_POOL, fn, *args)
+
+
 def blur_regions(raw: bytes, boxes: Sequence[Box]) -> Optional[bytes]:
     """Gaussian-blur each box into the image and re-encode it.
 
@@ -1028,7 +1040,7 @@ async def redactor_detect(raw: bytes, width: int, height: int, kinds: Sequence[s
                           timeout: float = 30.0) -> List[Box]:
     import httpx
 
-    probe, pw, ph = probe_bytes(raw, width, height)
+    probe, pw, ph = await _off_loop(probe_bytes, raw, width, height)
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=3.0)) as client:
             resp = await client.post(f"{redactor_url()}/detect", params={"kinds": ",".join(kinds)},
@@ -1226,7 +1238,7 @@ async def _google_detect(raw: bytes, width: int, height: int,
         return []
     # Vision looks at a downscaled copy; the caller blurs the original. See
     # probe_bytes / rescaled.
-    probe, pw, ph = probe_bytes(raw, width, height)
+    probe, pw, ph = await _off_loop(probe_bytes, raw, width, height)
     found = boxes_from_vision(await vision_annotate(probe, features), pw, ph, faces, plates)
     return rescaled(found, pw, ph, width, height)
 
@@ -1610,17 +1622,17 @@ async def redact_image(media: str, provider: str, faces: bool, plates: bool) -> 
     stored unredacted, and `skipped_reason` says `no-detector` rather than
     `no-detections`, so the two are distinguishable by everything downstream.
     """
-    decoded = _decode(media)
+    decoded = await _off_loop(_decode, media)
     if not decoded:
         return RedactionResult(media, skipped_reason="not-inline-image")
     raw, mime = decoded
 
-    width, height, refusal = readable_size(raw)
+    width, height, refusal = await _off_loop(readable_size, raw)
     if refusal:
         # Nothing decoded it, so nothing looked at it -- both of these are
         # withheld rather than published. See WITHHOLD_REASONS.
         return RedactionResult(media, skipped_reason=refusal)
-    raw, width, height = upright(raw, width, height)
+    raw, width, height = await _off_loop(upright, raw, width, height)
 
     # Plates: a plate model when the town has one (onnx_detectors), the OCR
     # heuristic otherwise -- or both, with PLATE_OCR_UNION. The model runs
@@ -1646,7 +1658,7 @@ async def redact_image(media: str, provider: str, faces: bool, plates: bool) -> 
     if degraded_from == provider:
         # Nothing can blur. Keep the photo -- dropping it helps nobody -- but do
         # not let this be reported as "we looked and there was no one there".
-        cleaned = strip_exif(raw)
+        cleaned = await _off_loop(strip_exif, raw)
         payload = _encode(cleaned, "image/jpeg") if cleaned is not None else media
         return await _done(RedactionResult(payload, changed=False, skipped_reason="no-detector"))
 
@@ -1673,7 +1685,7 @@ async def redact_image(media: str, provider: str, faces: bool, plates: bool) -> 
     if found is None:
         # Nothing could look at it. Keep the photo, but do not let this be
         # recorded as "we looked and there was nobody there".
-        cleaned = strip_exif(raw)
+        cleaned = await _off_loop(strip_exif, raw)
         payload = _encode(cleaned, "image/jpeg") if cleaned is not None else media
         return await _done(RedactionResult(payload, changed=False, skipped_reason="no-detector"))
 
@@ -1687,7 +1699,7 @@ async def redact_image(media: str, provider: str, faces: bool, plates: bool) -> 
 
     if not found:
         # No faces, but the EXIF is still worth removing -- see strip_exif.
-        cleaned = strip_exif(raw)
+        cleaned = await _off_loop(strip_exif, raw)
         if cleaned is not None:
             return RedactionResult(_encode(cleaned, "image/jpeg"), changed=False,
                                    skipped_reason="no-detections", detector=ran)
@@ -1696,7 +1708,7 @@ async def redact_image(media: str, provider: str, faces: bool, plates: bool) -> 
     padded = [b.padded(FACE_PADDING if b.kind == "face" else PLATE_PADDING) for b in found]
     boxes = merge_boxes(padded)
 
-    blurred = blur_regions(raw, boxes)
+    blurred = await _off_loop(blur_regions, raw, boxes)
     if blurred is None:
         return RedactionResult(media, skipped_reason="blur-failed")
 
@@ -1733,7 +1745,7 @@ async def redact_media(media: Optional[List[str]]) -> BatchResult:
         # here silently dropped every inline photo on a town that had redaction
         # switched off.
         return _hold_overflow(
-            BatchResult(media=[exif_only(m) for m in items],
+            BatchResult(media=[await _off_loop(exif_only, m) for m in items],
                         kept=list(range(len(items)))),
             media, len(items))
 
@@ -1780,24 +1792,24 @@ async def _google_screen_and_redact_one(media: str, faces: bool, plates: bool):
     """
     from app.services.cloud_moderation import safesearch_from_payload, vision_annotate
 
-    decoded = _decode(media)
+    decoded = await _off_loop(_decode, media)
     if not decoded:
         return ModerationResult(), RedactionResult(media, skipped_reason="not-inline-image")
     raw, mime = decoded
 
-    width, height, refusal = readable_size(raw)
+    width, height, refusal = await _off_loop(readable_size, raw)
     if refusal:
         # Not decodable here, or too large to decode safely. Either way Vision
         # never sees it and no verdict exists, so it must not be published --
         # see WITHHOLD_REASONS for why this used to be, and must not be, a
         # pass-through.
         return ModerationResult(), RedactionResult(media, skipped_reason=refusal)
-    raw, width, height = upright(raw, width, height)
+    raw, width, height = await _off_loop(upright, raw, width, height)
 
     # SafeSearch, faces and text all come off the downscaled copy in one call.
     # SafeSearch is a whole-image judgement and is if anything more reliable on
     # the smaller copy; the detections are scaled back up before the blur.
-    probe, probe_w, probe_h = probe_bytes(raw, width, height)
+    probe, probe_w, probe_h = await _off_loop(probe_bytes, raw, width, height)
 
     # The plate model (if selected) runs alongside the Vision call; Vision's
     # TEXT_DETECTION is only requested when the OCR heuristic is in use.
@@ -1852,7 +1864,7 @@ async def _google_screen_and_redact_one(media: str, faces: bool, plates: bool):
         found = list(found) + plate_boxes
 
     if not found:
-        cleaned = strip_exif(raw)
+        cleaned = await _off_loop(strip_exif, raw)
         if cleaned is not None:
             return verdict, RedactionResult(_encode(cleaned, "image/jpeg"),
                                             skipped_reason="no-detections")
@@ -1860,7 +1872,7 @@ async def _google_screen_and_redact_one(media: str, faces: bool, plates: bool):
 
     boxes = merge_boxes([b.padded(FACE_PADDING if b.kind == "face" else PLATE_PADDING)
                          for b in found])
-    blurred = blur_regions(raw, boxes)
+    blurred = await _off_loop(blur_regions, raw, boxes)
     if blurred is None:
         return verdict, RedactionResult(media, skipped_reason="blur-failed")
 
@@ -1898,7 +1910,7 @@ async def screen_and_redact(media: Optional[List[str]]) -> Tuple[ModerationResul
     # see exif_only.
     if not items or not provider or not (faces or plates):
         stripped = _hold_overflow(
-            BatchResult(media=[exif_only(m) for m in items],
+            BatchResult(media=[await _off_loop(exif_only, m) for m in items],
                         kept=list(range(len(items)))),
             media, len(items))
         return await screen_images(media or []), stripped

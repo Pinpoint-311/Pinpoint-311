@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import delete, func, select, text
 
+from app.core.sanitize import mask_email
 from app.core.celery_app import celery_app
 from app.models import RoadDataStatus, RoadSegment
 from app.services.road_alerts import (
@@ -365,6 +366,6 @@ async def _report(db, township: str, *, changes, status) -> None:
                         body_text=message["text"],
                     )
                 except Exception as exc:
-                    logger.warning("could not email road alert to %s: %s", admin.email, exc)
+                    logger.warning("could not email road alert to %s: %s", mask_email(admin.email), exc)
     except Exception as exc:
         logger.warning("road alert reporting failed: %s", exc)

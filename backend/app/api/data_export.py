@@ -5,7 +5,7 @@ Provides endpoints for municipalities to export their 311 request data
 in various formats (CSV, JSON, GeoJSON) for reporting and integration.
 """
 
-import csv
+from app.core import csv_safe
 import io
 import json
 import logging
@@ -228,7 +228,7 @@ async def export_requests(
         output = io.StringIO()
 
         if requests:
-            writer = csv.DictWriter(output, fieldnames=export_columns, extrasaction="ignore")
+            writer = csv_safe.DictWriter(output, fieldnames=export_columns, extrasaction="ignore")
             writer.writeheader()
 
             for req in requests:
@@ -428,7 +428,7 @@ async def export_statistics(
     
     elif format.lower() == "csv":
         output = io.StringIO()
-        writer = csv.writer(output)
+        writer = csv_safe.writer(output)
         
         # Summary section
         writer.writerow(["Pinpoint 311 Statistics Export"])

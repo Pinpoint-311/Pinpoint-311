@@ -386,8 +386,8 @@ def test_the_text_part_escapes_nothing_and_the_html_part_escapes_everything():
     message = build_confirmation_email(
         township_name="T", logo_url=None, primary_color="#3f5b9c",
         request_id="1", service_name="Pothole",
-        description="<script>alert(1)</script> tires & rims",
-        address=None, portal_url="https://t.gov")
+        description="",
+        address="<script>alert(1)</script> tires & rims", portal_url="https://t.gov")
     assert "<script>" not in message["html"]
     assert "&lt;script&gt;" in message["html"]
     assert "&amp;amp;" not in message["html"]
@@ -784,3 +784,23 @@ def test_the_digest_goes_out_monday_7am_in_the_towns_clock():
     assert digest_due(datetime(2026, 10, 26, 11, 5, tzinfo=timezone.utc), ny)     # Mon 7:05 EDT
     assert not digest_due(datetime(2026, 10, 26, 8, 0, tzinfo=timezone.utc), ny)  # Mon 4:00 EDT, the old time
     assert not digest_due(datetime(2026, 10, 27, 11, 5, tzinfo=timezone.utc), ny) # Tuesday
+
+
+def test_the_confirmation_leaves_out_the_description():
+    """Category, reference and tracking link; not the resident's own words,
+    which would go to whoever's email or phone was typed in."""
+    from app.services.email_templates import build_confirmation_email, build_sms_confirmation
+
+    message = build_confirmation_email(
+        township_name="T", logo_url=None, primary_color="#3f5b9c",
+        request_id="REQ-1", service_name="Pothole",
+        description="my neighbour at no. 4 keeps doing this",
+        address="1 Main St", portal_url="https://t.gov")
+    for part in (message["html"], message["text"]):
+        assert "neighbour" not in part
+        assert "Pothole" in part and "https://t.gov/#track/REQ-1" in part
+
+    sms = build_sms_confirmation("REQ-1", "T", "https://t.gov", service_name="Pothole",
+                                 description="my neighbour at no. 4", address="1 Main St")
+    assert "neighbour" not in sms and "1 Main St" not in sms
+    assert "Pothole" in sms and "https://t.gov/#track/REQ-1" in sms

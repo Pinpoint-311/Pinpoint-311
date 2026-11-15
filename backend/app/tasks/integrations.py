@@ -531,15 +531,61 @@ _MAX_MEDIA = 3
 _MAX_MEDIA_BYTES = 15 * 1024 * 1024  # 15 MB per photo
 
 
+async def _fetch_hosted_photo(url: str):
+    """(bytes, mime) for one http(s) photo, or None.
+
+    The address is resolved once, checked, and then connected to directly (the
+    name still goes in Host and TLS SNI, so the certificate is checked against
+    it). Checking a name and letting the client resolve it again leaves a
+    window for the DNS answer to change to an internal address in between.
+    The body is streamed and abandoned past _MAX_MEDIA_BYTES rather than read
+    whole into memory first.
+    """
+    import asyncio
+    import socket
+    from urllib.parse import urlsplit
+    import httpx
+    from app.integrations.base import _is_disallowed_ip, HTTP_TIMEOUT
+
+    parts = urlsplit(url)
+    host = parts.hostname
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    infos = await asyncio.to_thread(socket.getaddrinfo, host, port, proto=socket.IPPROTO_TCP)
+    addresses = sorted({info[4][0] for info in infos})
+    if not addresses or any(_is_disallowed_ip(ip) for ip in addresses):
+        return None
+    ip = addresses[0]
+    pinned = parts._replace(netloc=f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}").geturl()
+    name = f"[{host}]" if ":" in host else host
+    host_header = name if parts.port is None else f"{name}:{parts.port}"
+
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=False) as client:
+        async with client.stream("GET", pinned, headers={"Host": host_header},
+                                 extensions={"sni_hostname": host}) as resp:
+            resp.raise_for_status()
+            mime = (resp.headers.get("content-type") or "application/octet-stream").split(";")[0].strip()
+            if not mime.startswith("image/"):
+                return None
+            declared = resp.headers.get("content-length")
+            if declared and declared.isdigit() and int(declared) > _MAX_MEDIA_BYTES:
+                return None
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body += chunk
+                if len(body) > _MAX_MEDIA_BYTES:
+                    return None
+    return (bytes(body), mime) if body else None
+
+
 async def _decode_media(sr: ServiceRequest, max_items: int = _MAX_MEDIA):
     """Resolve a request's photos to (filename, bytes, content_type) tuples.
 
     Handles both embedded base64 data-URIs and http(s)-hosted images — the
-    latter are downloaded (SSRF-guarded, size-capped) so an externally-hosted
-    photo actually attaches to the work order instead of being skipped."""
-    from app.integrations.base import _assert_public_url, HTTP_TIMEOUT
-    import httpx
-
+    latter are downloaded (SSRF-guarded with the address pinned, size-capped
+    while streaming) so an externally-hosted photo actually attaches to the
+    work order instead of being skipped."""
     documents = []
     for i, url in enumerate((sr.media_urls or [])[:max_items]):
         if not isinstance(url, str):
@@ -556,21 +602,14 @@ async def _decode_media(sr: ServiceRequest, max_items: int = _MAX_MEDIA):
             continue
         if url.startswith(("http://", "https://")):
             try:
-                _assert_public_url(url)
-                async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=False) as client:
-                    resp = await client.get(url)
-                    resp.raise_for_status()
-                    content = resp.content
-                    if not content or len(content) > _MAX_MEDIA_BYTES:
-                        continue
-                    mime = (resp.headers.get("content-type") or "application/octet-stream").split(";")[0].strip()
-                    if not mime.startswith("image/"):
-                        continue
-                    ext = _EXT_BY_MIME.get(mime, "bin")
-                    documents.append((f"{sr.service_request_id}-photo-{i + 1}.{ext}", content, mime))
+                fetched = await _fetch_hosted_photo(url)
             except Exception as e:
                 logger.debug(f"[Integrations] Could not fetch hosted photo for {sr.service_request_id}: {e}")
                 continue
+            if fetched:
+                content, mime = fetched
+                ext = _EXT_BY_MIME.get(mime, "bin")
+                documents.append((f"{sr.service_request_id}-photo-{i + 1}.{ext}", content, mime))
     return documents
 
 

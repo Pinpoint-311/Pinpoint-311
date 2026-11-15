@@ -157,7 +157,7 @@ async def test_an_expired_sign_in_link_lands_on_the_sign_in_page(monkeypatch):
     async def _consume(state):
         return None
     monkeypatch.setattr(login_state, "consume", _consume)
-    resp = await auth.auth0_callback(SimpleNamespace(client=None, headers={}), state="old", code="c",
+    resp = await auth.auth0_callback(SimpleNamespace(client=None, headers={}, cookies={}), state="old", code="c",
                                      error=None, error_description=None, db=None)
     assert resp.status_code == 302
     assert resp.headers["location"].startswith("/login?error=")

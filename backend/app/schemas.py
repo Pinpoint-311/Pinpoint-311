@@ -254,16 +254,18 @@ class ServiceReorderRequest(BaseModel):
 # ============ Service Request (Open311) ============
 class ServiceRequestCreate(BaseModel):
     service_code: str
-    description: str = Field(..., min_length=10)
+    # Capped like the Open311 POST (_SPEC_FIELD_MAX). Unbounded, one megabyte
+    # of text held the event loop for minutes in the profanity scan.
+    description: str = Field(..., min_length=10, max_length=4000)
     # Bounded to the column (String(500)): longer used to reach the INSERT and
     # come back as a 500 rather than a 422 the client can act on.
     address: Optional[str] = Field(None, max_length=500)
     lat: Optional[float] = Field(None, ge=-90, le=90)
     long: Optional[float] = Field(None, ge=-180, le=180)
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
+    first_name: Optional[str] = Field(None, max_length=100)
+    last_name: Optional[str] = Field(None, max_length=100)
     email: EmailStr
-    phone: Optional[str] = None
+    phone: Optional[str] = Field(None, max_length=32, pattern=r"^[0-9+().\- ]*$")
     preferred_language: Optional[str] = Field(default="en", max_length=10)  # ISO 639-1 code
     media_urls: Optional[List[str]] = []  # Up to 3 photo URLs/base64
     matched_asset: Optional[Dict[str, Any]] = None  # Nearby asset from map layers
@@ -272,6 +274,26 @@ class ServiceRequestCreate(BaseModel):
     # keep it unlisted — still reachable by its tracking link, still worked by
     # staff, just excluded from public listings.
     is_public: Optional[bool] = True
+
+    @field_validator("custom_fields")
+    @classmethod
+    def _bounded_answers(cls, value):
+        # The Open311 path's limits (_ATTRIBUTE_VALUE_MAX): a form has a few
+        # questions, not thousands, and an answer is not a document.
+        if not value:
+            return value
+        if len(value) > 50:
+            raise ValueError("too many answers")
+        for key, answer in value.items():
+            items = answer if isinstance(answer, list) else [answer]
+            if len(str(key)) > 200 or len(items) > 50:
+                raise ValueError("answer too long")
+            for item in items:
+                if not (item is None or isinstance(item, (str, int, float, bool))):
+                    raise ValueError("answers must be plain values")
+                if isinstance(item, str) and len(item) > 1000:
+                    raise ValueError("answer too long")
+        return value
 
 
 

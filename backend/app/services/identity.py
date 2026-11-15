@@ -145,7 +145,11 @@ async def resolve_identity_config(db=None) -> Optional[Dict[str, Any]]:
         return {
             "provider": provider, "client_id": cid, "client_secret": secret,
             "issuer_base": issuer.rstrip("/"),
-            "extra_authorize_params": {},
+            # Signing out of Pinpoint does not end the provider's session, so
+            # on a shared front-desk machine the next person to click Sign in
+            # was silently signed in as the last one. Okta has no account
+            # picker; asking for credentials each time is the safe default.
+            "extra_authorize_params": {"prompt": "login"},
         }
     return None
 

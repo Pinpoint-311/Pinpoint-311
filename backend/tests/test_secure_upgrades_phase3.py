@@ -944,3 +944,10 @@ def test_the_security_email_leads_with_the_release_type():
     rel.release_type = "security"
     subject, blocks = U.compose_release_email(rel, town="Springfield", L=L)
     assert subject == "Springfield: Security fix available: v1.9.0" and blocks[0]["tone"] == "warning"
+
+
+
+@pytest.mark.parametrize("older,newer", [("v1.9.0-rc9", "v1.9.0-rc10"), ("v1.9.0-rc3", "v1.9.0-rc26"),
+                                         ("v1.9.0-rc26", "v1.9.0"), ("1.8.9", "v1.9.0-rc1")])
+def test_rc_numbers_order_as_numbers(older, newer):
+    assert U.is_downgrade(older, newer) and not U.is_downgrade(newer, older)

@@ -101,7 +101,7 @@ def test_public_audit_log_keeps_how_a_report_was_closed():
         "completion_message": "Filled",
         "internal": "not for residents",
     })
-    assert open311._public_audit_extra(entry) == {
+    assert open311._public_audit_extra(entry, "Filled") == {
         "substatus": "resolved", "completion_message": "Filled",
     }
 
@@ -245,9 +245,11 @@ def test_break_glass_valid_token_still_verifies():
 def test_sso_callback_refuses_an_explicitly_unverified_email():
     auth = pytest.importorskip("app.api.auth")
     source = inspect.getsource(auth.auth0_callback)
-    guard = source.find('user_info.get("email_verified") is False')
+    guard = source.find("if verified is False or (strict and verified is not True):")
     # Case-insensitive since stored addresses may carry capitals.
     lookup = source.find("select(User).where(func.lower(User.email) == email)")
+    # Okta and generic OIDC need an explicit True unless the deployment opts out.
+    assert 'in ("okta", "oidc")' in source and "oidc_trust_unverified_email" in source
     assert guard != -1, "the email_verified check is gone"
     assert lookup != -1, "the account lookup moved; update this test to find it"
     assert guard < lookup, "the check must run before the account is matched by email"

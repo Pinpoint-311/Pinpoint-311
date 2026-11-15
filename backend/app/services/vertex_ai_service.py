@@ -95,14 +95,17 @@ def build_analysis_prompt(
         properties = asset.get('properties', {})
         if properties:
             prompt += "- **Asset Attributes (Specific Properties)**:\n"
+            # Asset attributes can hold an owner's or contact's details, and
+            # they go to a third-party model like the description does.
             for k, v in properties.items():
-                prompt += f"  - {k}: {v}\n"
+                prompt += f"  - {strip_pii(str(k))}: {strip_pii(str(v))}\n"
 
     # Add custom fields (resident survey responses)
     if request_data.get('custom_fields'):
         prompt += "\n## Resident Survey Responses\n"
+        # Free-text answers are the resident's words, same as the description.
         for label, answer in request_data['custom_fields'].items():
-            prompt += f"- **{label}**: {answer}\n"
+            prompt += f"- **{strip_pii(str(label))}**: {strip_pii(str(answer))}\n"
 
     # Add historical context
     if historical_context:
@@ -390,7 +393,9 @@ async def get_historical_context(db, address: str, service_code: str, lat: Optio
             context["past_resolution_quality"] = {
                 "request_id": row[0],
                 "substatus": row[1],
-                "message": row[2]
+                # Staff's closing note to another resident; it goes in this
+                # report's prompt, so it is stripped the same way.
+                "message": strip_pii(row[2]) if row[2] else row[2],
             }
 
         # 3. Nodal reporting / Proximity Similarity with TEXT-BASED matching

@@ -163,6 +163,26 @@ _KMS_LABELS = {"google": "Google Cloud KMS", "azure": "Azure Key Vault", "aws": 
 
 
 async def check_kms(db: AsyncSession) -> Dict[str, Any]:
+    """The round trip below, plus how often submissions fell back to the local key.
+
+    encrypt_pii falls back to the local Fernet key rather than fail a
+    submission, so a KMS that was down for an hour leaves no other trace.
+    The count is this process's, since it started.
+    """
+    from app.core.encryption import pii_fallback_count
+    fallbacks = pii_fallback_count()
+    result = await _check_kms_round_trip(db)
+    if fallbacks and result.get("status") != "error":
+        result["pii_fallbacks"] = fallbacks
+        if result.get("status") == "healthy":
+            result["status"] = "fallback"
+        result["message"] = (f"{result.get('message', '')} PII fell back to the local key "
+                             f"{fallbacks} time{'s' if fallbacks != 1 else ''} since this "
+                             f"server started.").strip()
+    return result
+
+
+async def _check_kms_round_trip(db: AsyncSession) -> Dict[str, Any]:
     """Round-trip PII encryption and report which key manager did the wrapping.
 
     The selected provider is not the answer; what wrapped the key is. Those

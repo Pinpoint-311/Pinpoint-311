@@ -110,8 +110,25 @@ async def delete_department(
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
     
+    # Still in use: a 409 that says what to move, rather than the foreign-key
+    # error turning into a 500 (and "every report keeps a department").
+    from sqlalchemy import func
+    from app.models import ServiceDefinition, ServiceRequest
+    categories = (await db.execute(select(func.count()).select_from(ServiceDefinition)
+                                   .where(ServiceDefinition.assigned_department_id == dept_id))).scalar() or 0
+    reports = (await db.execute(select(func.count()).select_from(ServiceRequest)
+                                .where(ServiceRequest.assigned_department_id == dept_id))).scalar() or 0
+    if categories or reports:
+        raise HTTPException(status_code=409, detail=(
+            f"{dept.name} still has {categories} categories and {reports} requests. Move them first."))
+
     removed = {"department_id": dept.id, "name": dept.name}
-    await db.delete(dept)
-    await db.commit()
+    from sqlalchemy.exc import IntegrityError
+    try:
+        await db.delete(dept)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=f"{dept.name} is still in use. Move what uses it first.")
     # Read before the delete: afterwards there is nothing left to name it by.
     await record_admin_action(db, event_type="department_deleted", actor=_, details=removed)

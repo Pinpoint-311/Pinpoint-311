@@ -57,6 +57,17 @@ async def test_public_reply_emails_the_resident_and_no_staff(queued):
 
 
 @pytest.mark.asyncio
+async def test_public_reply_queues_the_comment_id_not_its_text(queued):
+    """The broker message carries an id; the worker loads the text."""
+    await comments_api.create_comment(
+        5, RequestCommentCreate(content="We're on it at 12 Elm St", visibility="external"),
+        db=_DB(), current_user=_clerk())
+    args = [c[1] for c in queued if c[0] == "send_comment_notification_task"][0]
+    assert args == (5, "Pat Clerk", 1)
+    assert not any("Elm" in str(a) for c in queued for a in c[1])
+
+
+@pytest.mark.asyncio
 async def test_internal_note_goes_to_the_department_and_assignee(queued):
     await comments_api.create_comment(
         5, RequestCommentCreate(content="Needs a second crew", visibility="internal"),

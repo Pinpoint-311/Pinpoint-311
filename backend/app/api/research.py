@@ -23,7 +23,7 @@ from sqlalchemy import select, func, extract
 from sqlalchemy.orm import selectinload
 from typing import Literal, Optional
 from datetime import datetime, date, timedelta
-import csv
+from app.core import csv_safe
 import io
 import json
 import logging
@@ -944,31 +944,48 @@ def get_asset_age_years(matched_asset: dict) -> Optional[float]:
     return None
 
 
+# Asset properties a research file may carry: what the asset IS, never which
+# one or where. Ids, parcel numbers, owners and addresses locate the report (and
+# often the reporter's own property), so anything not named here is dropped.
+# Matched on the key lowercased with spaces/dashes as underscores.
+_ASSET_ATTRIBUTE_ALLOW = frozenset({
+    "asset_type", "type", "subtype", "class", "category", "kind", "use", "usage",
+    "material", "pipe_material", "surface", "surface_type", "pavement_type",
+    "condition", "condition_rating", "condition_score", "pci", "status",
+    "install_year", "installed_year", "year_installed", "year_built",
+    "install_date", "installed", "installation_date", "date_installed",
+    "age", "age_years", "diameter", "diameter_in", "size", "width", "length",
+    "height", "lanes", "speed_limit", "functional_class", "road_class",
+    "pressure_psi", "flow_gpm", "bulb", "bulb_type", "lamp_type", "wattage",
+    "fixture_type", "pole_type", "manufacturer", "model", "acres", "capacity",
+})
+
+
 def get_matched_asset_attributes(matched_asset: dict) -> str:
     """
-    Serialize the full matched_asset properties to JSON string.
-    
-    This allows researchers to access 100% of the asset data (e.g., hydrant pressure_psi,
-    park acres, streetlight bulb type) without breaking CSV schema stability.
-    
-    Sanitizes by removing internal system keys if necessary.
-    
-    Example output: '{"bulb": "LED", "pole_id": "SL-99", "install_year": 2018}'
+    Serialize the matched asset's descriptive properties to a JSON string.
+
+    Allow-listed (_ASSET_ATTRIBUTE_ALLOW): type, material, condition, age and
+    similar. Never ids, parcel ids, owners or addresses, which locate the asset
+    and so the report.
+
+    Example output: '{"bulb": "LED", "install_year": 2018}'
     """
     if not matched_asset or not isinstance(matched_asset, dict):
         return "{}"
-    
+
     properties = matched_asset.get("properties", {})
-    
-    if not properties:
+
+    if not properties or not isinstance(properties, dict):
         return "{}"
-    
-    # Optionally remove internal/system keys (prefixed with _ or containing 'id')
+
     sanitized = {
         k: v for k, v in properties.items()
-        if not k.startswith("_") and k not in ["internal_id", "system_id", "layer_internal_id"]
+        if isinstance(k, str)
+        and re.sub(r"[\s\-]+", "_", k.strip().lower()) in _ASSET_ATTRIBUTE_ALLOW
+        and not isinstance(v, (dict, list))
     }
-    
+
     try:
         return json.dumps(sanitized, default=str)
     except Exception:
@@ -1394,17 +1411,19 @@ async def export_csv(
     # Resolve the async Census/equity lookups before streaming — the generator
     # below is synchronous and cannot await (see build_equity_map).
     equity_map = await build_equity_map(requests, privacy_mode, packs)
+    pseudonym_key = export_pseudonym_key()
 
     def generate_csv():
         output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=columns, extrasaction="ignore")
+        writer = csv_safe.DictWriter(output, fieldnames=columns, extrasaction="ignore")
         writer.writeheader()
         yield output.getvalue()
         output.seek(0)
         output.truncate(0)
 
         for req in requests:
-            writer.writerow(build_dataset_row(req, equity_map.get(req.id, {}), privacy_mode, packs=packs))
+            writer.writerow(build_dataset_row(req, equity_map.get(req.id, {}), privacy_mode, packs=packs,
+                                              pseudonym_key=pseudonym_key))
             yield output.getvalue()
             output.seek(0)
             output.truncate(0)
@@ -1482,6 +1501,7 @@ async def export_geojson(
     equity_map = await build_equity_map(requests, privacy_mode, packs)
     property_columns = [c for c in columns if c not in ("latitude", "longitude")]
 
+    pseudonym_key = export_pseudonym_key()
     features = []
     for req in requests:
         # Privacy-aware location for the geometry. Fail closed: anything that is
@@ -1494,7 +1514,8 @@ async def export_geojson(
         if lat is None or long is None:
             continue
 
-        row = build_dataset_row(req, equity_map.get(req.id, {}), privacy_mode, packs=packs)
+        row = build_dataset_row(req, equity_map.get(req.id, {}), privacy_mode, packs=packs,
+                                pseudonym_key=pseudonym_key)
         features.append({
             "type": "Feature",
             "geometry": {
@@ -1753,12 +1774,12 @@ def packs_with_fields(system_settings=None, include_disabled: bool = False) -> d
 # researchers are never quoted a number that disagrees with the actual export.
 COLUMN_DICTIONARY = [
     # Core identifiers
-    ("request_id", "string", "Unique identifier for the service request", "Core"),
+    ("request_id", "string", "Pseudonymous row id, stable within one export only (not the public tracking number)", "Core"),
     ("service_code", "string", "Category code for the type of issue (e.g., pothole, streetlight)", "Core"),
     ("service_name", "string", "Human-readable category name", "Core"),
     ("infrastructure_category", "string", "Grouped infrastructure type (roads_pavement, stormwater, etc.)", "Core"),
     ("matched_asset_type", "string", "Type of linked infrastructure asset from GIS layer", "Core"),
-    ("matched_asset_attributes", "JSON string", "Full properties of matched asset (pressure_psi, install_year, etc.)", "Environmental Context Pack"),
+    ("matched_asset_attributes", "JSON string", "Descriptive properties of the matched asset (type, material, condition, install_year, etc.)", "Environmental Context Pack"),
     
     # Issue details. `description_sanitized` is deliberately NOT here: pattern
     # redaction over resident free text is best-effort, and one miss ships a
@@ -1872,7 +1893,7 @@ async def export_data_dictionary_csv(
 
     def generate_csv():
         output = io.StringIO()
-        writer = csv.writer(output)
+        writer = csv_safe.writer(output)
 
         # Header row
         writer.writerow(["column_name", "data_type", "description", "research_pack"])
@@ -2327,7 +2348,26 @@ RESEARCH_COLUMNS = [
 ]
 
 
-def build_dataset_row(req, _eq, privacy_mode, *, packs=None, operational=False, include_pii=False) -> dict:
+def export_pseudonym_key() -> bytes:
+    """A fresh key for one export's row pseudonyms. Never stored."""
+    import os
+    return os.urandom(32)
+
+
+def row_pseudonym(service_request_id, key: bytes) -> str:
+    """Per-export stand-in for the public tracking number.
+
+    The tracking number opens the public detail page, so a research file
+    keyed by it links every "anonymous" row back to the report. HMAC under a
+    key that is thrown away after the export: stable within one file, so rows
+    join to themselves, and unlinkable across files or to the request.
+    """
+    digest = hmac.new(key, str(service_request_id or "").encode(), hashlib.sha256).hexdigest()
+    return "R-" + digest[:16]
+
+
+def build_dataset_row(req, _eq, privacy_mode, *, packs=None, operational=False, include_pii=False,
+                      pseudonym_key: Optional[bytes] = None) -> dict:
     """Build one analytical row.
 
     Shared by the privacy-preserving research export and the staff operational
@@ -2344,7 +2384,10 @@ def build_dataset_row(req, _eq, privacy_mode, *, packs=None, operational=False, 
 
     operational=True adds the columns staff legitimately need for their work
     (raw description, exact address/coordinates, assignee, staff notes) on top of
-    the analytical schema. include_pii=True additionally adds reporter contact
+    the analytical schema, and keeps the real tracking number in `request_id`;
+    otherwise `request_id` is row_pseudonym() under `pseudonym_key` (pass one key
+    per export; without one each row gets an unlinkable id). include_pii=True
+    additionally adds reporter contact
     details — that path is admin-gated and audit-logged by the caller, exactly as
     before; nothing here widens who can see PII.
     """
@@ -2450,7 +2493,8 @@ def build_dataset_row(req, _eq, privacy_mode, *, packs=None, operational=False, 
     pop_density = _eq.get("population_density")
 
     row = {
-        "request_id": req.service_request_id,
+        "request_id": (req.service_request_id if operational
+                       else row_pseudonym(req.service_request_id, pseudonym_key or export_pseudonym_key())),
         "service_code": req.service_code,
         "service_name": req.service_name,
         "infrastructure_category": infra_category,

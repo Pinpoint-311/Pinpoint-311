@@ -350,8 +350,15 @@ async def delete_user(
         raise HTTPException(status_code=404, detail="User not found")
     
     deleted_username, deleted_role = user.username, user.role
-    await db.delete(user)
-    await db.commit()
+    # Comments and research access records point at the account; deleting it
+    # would fail on those keys (a 500). Deactivating keeps the history.
+    from sqlalchemy.exc import IntegrityError
+    try:
+        await db.delete(user)
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="This account has activity on record. Deactivate it instead.")
 
     # Captured before the delete, because afterwards there is nothing to read
     # it off -- and an account disappearing with no record of who removed it

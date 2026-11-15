@@ -20,6 +20,7 @@ import base64
 import hashlib
 import logging
 import os
+import threading
 from typing import Optional
 from cryptography.fernet import Fernet, InvalidToken
 from functools import lru_cache
@@ -310,6 +311,17 @@ def _get_kms_client():
         return None
 
 
+# How many times encrypt_pii fell back to the local Fernet key in this
+# process. The fallback keeps a submission from failing, so nothing else
+# shows it; the health check reports this number.
+_pii_fallbacks = 0
+_pii_fallbacks_lock = threading.Lock()
+
+
+def pii_fallback_count() -> int:
+    return _pii_fallbacks
+
+
 def encrypt_pii(plaintext: str) -> str:
     """
     Encrypt PII data (resident email, phone, name) with envelope encryption.
@@ -335,6 +347,9 @@ def encrypt_pii(plaintext: str) -> str:
         if _kms_required():
             logger.error(f"PII envelope encryption failed and REQUIRE_KMS is set: {e}")
             raise
+        global _pii_fallbacks
+        with _pii_fallbacks_lock:
+            _pii_fallbacks += 1
         logger.error(f"PII envelope encryption failed, falling back to Fernet: {e}")
         return encrypt(plaintext)
 

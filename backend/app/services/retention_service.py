@@ -388,5 +388,5 @@ async def get_retention_stats(
         "eligible_for_archival": eligible_count,
         "under_legal_hold": held_count,
         "already_archived": archived_count,
-        "next_run": "Daily at midnight UTC"
+        "next_run": "Daily at 01:00 UTC"
     }

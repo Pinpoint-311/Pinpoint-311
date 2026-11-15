@@ -10,6 +10,7 @@ from email.mime.image import MIMEImage
 from email.utils import formataddr, formatdate, make_msgid
 from typing import Optional, Dict, Any
 from abc import ABC, abstractmethod
+from app.core.sanitize import mask_email
 
 SMTP_TIMEOUT_SECONDS = 30
 
@@ -138,7 +139,7 @@ class EmailProvider:
     ) -> bool:
         try:
             sender_name = from_name or self.from_name
-            logger.info(f"[Email] Sending email to {to} from '{sender_name}' with subject: {subject[:50]}...")
+            logger.info(f"[Email] Sending email to {mask_email(to)} from '{sender_name}' with subject: {subject[:50]}...")
             
             msg = MIMEMultipart("alternative")
             msg["Subject"] = subject
@@ -187,10 +188,10 @@ class EmailProvider:
                     server.login(self.smtp_user, self.smtp_password)
                     server.send_message(msg)
             
-            logger.info(f"[Email] Successfully sent email to {to}")
+            logger.info(f"[Email] Successfully sent email to {mask_email(to)}")
             return True
         except Exception as e:
-            logger.error(f"[Email] Error sending to {to}: {e}")
+            logger.error(f"[Email] Error sending to {mask_email(to)}: {e}")
             return False
 
 
@@ -336,10 +337,10 @@ class SESEmailProvider:
                 Destination={"ToAddresses": [to]},
                 Message={"Subject": {"Data": subject, "Charset": "UTF-8"}, "Body": body},
             )
-            logger.info(f"[SES] Sent email to {to}")
+            logger.info(f"[SES] Sent email to {mask_email(to)}")
             return True
         except Exception as e:
-            logger.error(f"[SES] Error sending to {to}: {e}")
+            logger.error(f"[SES] Error sending to {mask_email(to)}: {e}")
             return False
 
 
@@ -374,12 +375,12 @@ class ACSEmailProvider:
             with httpx.Client(timeout=30.0) as client:
                 resp = client.post(url, content=body, headers=headers)
                 if resp.is_success:
-                    logger.info(f"[ACS Email] Queued email to {to}")
+                    logger.info(f"[ACS Email] Queued email to {mask_email(to)}")
                     return True
                 logger.error(f"[ACS Email] HTTP {resp.status_code}: {resp.text[:200]}")
                 return False
         except Exception as e:
-            logger.error(f"[ACS Email] Error sending to {to}: {e}")
+            logger.error(f"[ACS Email] Error sending to {mask_email(to)}: {e}")
             return False
 
 

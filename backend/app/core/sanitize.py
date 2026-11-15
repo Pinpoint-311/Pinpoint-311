@@ -32,6 +32,24 @@ def mask_secret(value: Optional[str]) -> str:
     return f"<set, {len(value)} chars>"
 
 
+def mask_email(value: Optional[str]) -> str:
+    """j***@d***.org: enough to tell two recipients apart in a log, not to mail one.
+
+    Logs are shipped and retained outside the retention policy that scrubs
+    residents' addresses from the database, so the address itself stays out.
+    """
+    if not value or not isinstance(value, str):
+        return "<none>"
+    local, _, domain = value.strip().partition("@")
+    if not domain:
+        return "***"
+    host, dot, tld = domain.rpartition(".")
+    if not dot:
+        host, tld = domain, ""
+    masked = f"{local[:1]}***@{host[:1]}***"
+    return sanitize_for_log(f"{masked}.{tld}" if tld else masked, 80)
+
+
 def sanitize_path_component(name: str) -> str:
     """Validate and sanitize a filename to prevent path traversal.
     

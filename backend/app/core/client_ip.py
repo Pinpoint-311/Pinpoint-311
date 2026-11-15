@@ -255,4 +255,25 @@ def rate_limit_key(request) -> str:
     found in parameters"), so an unresolvable caller must land in a shared
     bucket rather than in no bucket at all.
     """
-    return client_ip(request) or "unknown-client"
+    return limit_key(client_ip(request)) or "unknown-client"
+
+
+def limit_key(ip: Optional[str]) -> Optional[str]:
+    """Who a limit counts: an IPv4 address, or an IPv6 client's /64.
+
+    One IPv6 subscriber usually holds a whole /64, so counting single
+    addresses would hand them billions of fresh buckets. An IPv4-mapped
+    address (::ffff:a.b.c.d) is that IPv4 client. Same rule as the hub's
+    ratelimit.limit_key.
+    """
+    if not ip:
+        return ip
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if addr.version == 6:
+        if addr.ipv4_mapped:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)

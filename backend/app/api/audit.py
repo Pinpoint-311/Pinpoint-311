@@ -10,7 +10,7 @@ from sqlalchemy import Text, and_, cast, desc, func, or_, select
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 import io
-import csv
+from app.core import csv_safe
 
 from app.db.session import get_db
 from app.models import AuditLog, User
@@ -301,7 +301,7 @@ async def export_audit_logs(
     
     # Generate CSV
     output = io.StringIO()
-    writer = csv.writer(output)
+    writer = csv_safe.writer(output)
     
     # Header
     writer.writerow([
@@ -402,10 +402,38 @@ async def list_audit_anchors(
     # entries added). A shrinking count or a head that predates the anchor is
     # the suspicious case.
     matches = bool(latest and live_head and latest.head_hash == live_head)
+
+    # The count too: deleting hashed rows from the middle of the chain leaves
+    # the head alone. Hashed entries up to the anchored head must number what
+    # the anchor recorded; a missing anchored head is itself a mismatch.
+    live_count = (await db.execute(
+        select(func.count()).select_from(RequestAuditLog)
+        .where(RequestAuditLog.entry_hash.isnot(None))
+    )).scalar() or 0
+    count_matches = None
+    count_at_anchor = None
+    if latest and latest.head_hash and latest.entry_count is not None:
+        anchored_id = (await db.execute(
+            select(RequestAuditLog.id)
+            .where(RequestAuditLog.entry_hash == latest.head_hash)
+            .order_by(RequestAuditLog.id).limit(1)
+        )).scalar()
+        if anchored_id is not None:
+            count_at_anchor = (await db.execute(
+                select(func.count()).select_from(RequestAuditLog)
+                .where(RequestAuditLog.entry_hash.isnot(None),
+                       RequestAuditLog.id <= anchored_id)
+            )).scalar() or 0
+        count_matches = count_at_anchor == latest.entry_count
     return {
         "live_head": live_head,
         "latest_anchor_head": latest.head_hash if latest else None,
         "head_matches_latest_anchor": matches,
+        "live_entry_count": live_count,
+        "latest_anchor_entry_count": latest.entry_count if latest else None,
+        "entry_count_at_anchor": count_at_anchor,
+        # None when there is no anchor to compare with.
+        "entry_count_matches_latest_anchor": count_matches,
         "anchors": [
             {"id": a.id, "created_at": a.created_at.isoformat() if a.created_at else None,
              "head_hash": a.head_hash, "entry_count": a.entry_count,

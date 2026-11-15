@@ -9,7 +9,7 @@ read once and grouped here, the same way on PostgreSQL and SQLite.
 
 from __future__ import annotations
 
-import csv
+from app.core import csv_safe
 import io
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -136,7 +136,7 @@ async def redirect_statistics(db, days: int) -> Dict[str, Any]:
 async def redirect_csv(db, days: int, agency: Optional[str] = None, not_contacted: bool = False) -> str:
     rows = await _rows(db, days, agency, not_contacted)
     out = io.StringIO()
-    w = csv.writer(out)
+    w = csv_safe.writer(out)
     w.writerow(["Date (UTC)", "Agency", "Road", "Category", "Kind",
                 "Contacted the agency", "Contacted by", "Latitude", "Longitude"])
     for r in rows:
@@ -154,5 +154,4 @@ async def redirect_csv(db, days: int, agency: Optional[str] = None, not_contacte
 
 def _cell(value: Optional[str]) -> str:
     """A spreadsheet must not run a road name as a formula (CSV injection)."""
-    text = value or ""
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+    return csv_safe.safe_cell(value or "")

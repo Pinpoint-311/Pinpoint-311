@@ -106,9 +106,10 @@ def _claims(token):
     return jwt_lib.decode(token, options={"verify_signature": False})
 
 
-def _req(token=None):
+def _req(token=None, cookies=None):
     headers = {"authorization": f"Bearer {token}"} if token else {}
-    return types.SimpleNamespace(client=types.SimpleNamespace(host="198.51.100.9"), headers=headers)
+    return types.SimpleNamespace(client=types.SimpleNamespace(host="198.51.100.9"), headers=headers,
+                                 cookies=cookies or {})
 
 
 # ---------------------------------------------------------------------------
@@ -260,9 +261,31 @@ async def _callback(maker, monkeypatch):
     await login_state.remember("st", "https://town.gov/login")
     async with maker() as db:
         resp = await auth_api.auth0_callback(
-            request=_req(), state="st", code="idp-code", error=None, error_description=None, db=db,
+            request=_req(cookies={auth_api.LOGIN_STATE_COOKIE: auth_api._state_digest("st")}),
+            state="st", code="idp-code", error=None, error_description=None, db=db,
         )
     return resp.headers["location"]
+
+
+async def test_a_callback_from_another_browser_signs_nobody_in(maker, monkeypatch):
+    """A callback link someone else started: this browser has no matching
+    cookie, so the code is never exchanged and the link is not spent."""
+    await _user(maker)
+    exchanged = []
+
+    async def exchange(code, callback_url, db):
+        exchanged.append(code)
+        return {"id_token": "x"}
+
+    monkeypatch.setattr(auth_api.Auth0Service, "exchange_code_for_tokens", staticmethod(exchange))
+    await login_state.remember("theirs", "https://town.gov/login")
+    async with maker() as db:
+        resp = await auth_api.auth0_callback(
+            request=_req(cookies={auth_api.LOGIN_STATE_COOKIE: auth_api._state_digest("mine")}),
+            state="theirs", code="idp-code", error=None, error_description=None, db=db,
+        )
+    assert resp.headers["location"].startswith("/login?error=")
+    assert exchanged == []
 
 
 async def test_the_callback_redirect_carries_no_token(maker, monkeypatch):
@@ -354,7 +377,10 @@ async def test_break_glass_token_is_refused_the_second_time(maker, monkeypatch):
 
     async with maker() as db:
         first = await provisioning.exchange_break_glass(body, db=db)
-    assert (await _me(maker, first["access_token"])).username == "state-ops:ops@state.gov"
+    me = await _me(maker, first["access_token"])
+    assert me.username == "state-ops:ops@state.gov"
+    # Never the person's address, so no identity-provider login can land here.
+    assert me.email.endswith("@state-ops.invalid") and "ops@state.gov" not in me.email
 
     async with maker() as db:
         with pytest.raises(HTTPException) as caught:

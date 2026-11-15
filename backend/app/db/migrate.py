@@ -843,23 +843,27 @@ def _backup(engine_url: str) -> Optional[Path]:
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = directory / f"pre-migrate-{stamp}.sql.gz"
+    # Password via PGPASSWORD, not argv, and out of the logged stderr.
+    from app.db.pg_cli import libpq_target, scrub
+    password = None
     try:
+        dump_url, env, password = libpq_target(engine_url)
         with open(target, "wb") as handle:
-            dump = subprocess.Popen(["pg_dump", "--no-owner", "--no-acl", engine_url],
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            dump = subprocess.Popen(["pg_dump", "--no-owner", "--no-acl", dump_url],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             gzip_proc = subprocess.Popen(["gzip", "-c"], stdin=dump.stdout, stdout=handle,
                                          stderr=subprocess.PIPE)
             dump.stdout.close()
             gzip_proc.communicate()
             _, err = dump.communicate()
             if dump.returncode != 0 or gzip_proc.returncode != 0:
-                logger.error("[migrate] pg_dump failed: %s", (err or b"").decode()[:500])
+                logger.error("[migrate] pg_dump failed: %s", scrub(err, password)[:500])
                 return None
     except FileNotFoundError:
         logger.error("[migrate] pg_dump is not installed in this image")
         return None
     except Exception as exc:
-        logger.error("[migrate] backup failed: %s", exc)
+        logger.error("[migrate] backup failed: %s", scrub(str(exc), password))
         return None
 
     size = target.stat().st_size

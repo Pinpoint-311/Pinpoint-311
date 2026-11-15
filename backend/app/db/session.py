@@ -71,9 +71,7 @@ def use_null_pool() -> None:
     remember today -- `road_data.seed_roads`/`refresh_roads_monthly` and
     `connector_checks.verify_connectors`/`probe_system` call `asyncio.run`
     directly -- and one forgotten site re-poisons the shared pool for
-    everybody. (`oauth_service` and `notifications` have `asyncio.run` calls
-    too; the `oauth_service` ones sit in `get_google_auth_url` and
-    `get_microsoft_auth_url`, which nothing currently calls. Worth knowing
+    everybody. (`notifications` has `asyncio.run` calls too. Worth knowing
     before chasing them, and worth not relying on: "the API process has one
     loop" is a property of today's call sites, not of the code.)
 

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Form
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, Form
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
@@ -545,8 +545,27 @@ async def use_bootstrap_token(
 
 
 
+# Ties a sign-in to the browser that started it. Without it, anyone could
+# start a sign-in as themselves, stop before the callback, and send someone
+# the callback link: that person's browser would be signed in as them, and
+# whatever they then typed would be written under the sender's account.
+LOGIN_STATE_COOKIE = "pp_login_state"
+
+
+def _state_digest(state: str) -> str:
+    import hashlib
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
+def _is_https(request: Request) -> bool:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0].strip()
+    return proto == "https"
+
+
 @router.get("/login")
 async def initiate_login(
+    request: Request,
+    response: Response,
     redirect_uri: str = Query(..., description="Frontend callback URL"),
     db: AsyncSession = Depends(get_db)
 ):
@@ -579,7 +598,9 @@ async def initiate_login(
         provider = await Auth0Service._active_provider()
         label = IDENTITY_CATALOG.get(provider, {}).get("name", "your sign-in provider")
         raise HTTPException(status_code=503, detail=f"Couldn't start sign-in with {label}. Check its settings under Setup & Integrations.")
-    
+
+    response.set_cookie(LOGIN_STATE_COOKIE, _state_digest(state), max_age=600, path="/api/auth",
+                        httponly=True, samesite="lax", secure=_is_https(request))
     return {"auth_url": auth_url, "state": state}
 
 
@@ -600,8 +621,10 @@ async def auth0_callback(
     
     Logs all authentication events for audit trail.
     """
-    # Verify state token
-    redirect_uri = await login_state.consume(state)
+    # Verify state token, and that this browser is the one that asked for it.
+    import hmac as _hmac
+    bound = _hmac.compare_digest(request.cookies.get(LOGIN_STATE_COOKIE, ""), _state_digest(state))
+    redirect_uri = await login_state.consume(state) if bound else None
     if not redirect_uri:
         # The browser lands here straight from the identity provider: a JSON
         # error body is all a person would see. The sign-in page on this same
@@ -651,10 +674,16 @@ async def auth0_callback(
         # Accounts are matched by email, so an address the provider itself says
         # it has NOT verified must not sign anyone in: on a tenant with
         # self-signup, registering an unverified account under a staff or admin
-        # address would otherwise log the registrant in as that user. Refused
-        # only on an explicit False -- Entra and some OIDC providers omit the
-        # claim for tenant-issued addresses, and those are not self-asserted.
-        if user_info.get("email_verified") is False:
+        # address would otherwise log the registrant in as that user. Auth0
+        # and Entra refuse only an explicit False (Entra omits the claim for
+        # tenant-issued addresses, which are not self-asserted). Okta and
+        # generic OIDC can front self-signup, so they need an explicit True
+        # unless the deployment says the issuer is a managed directory.
+        from app.core.config import get_settings
+        verified = user_info.get("email_verified")
+        strict = (await Auth0Service._active_provider() in ("okta", "oidc")
+                  and not get_settings().oidc_trust_unverified_email)
+        if verified is False or (strict and verified is not True):
             await AuditService.log_login_failed(
                 db=db,
                 username=email,
@@ -671,7 +700,11 @@ async def auth0_callback(
         # Find or create user
         # Case-insensitive: an address stored with capitals before addresses
         # were lowercased on save must still match the provider's lowercase one.
-        result = await db.execute(select(User).where(func.lower(User.email) == email))
+        # Break-glass state-ops accounts are reached only through the panel's
+        # time-boxed exchange, never by an identity provider naming the same
+        # address (provisioning.exchange_break_glass).
+        result = await db.execute(select(User).where(func.lower(User.email) == email)
+                                  .where(~User.username.startswith("state-ops:")))
         user = result.scalar_one_or_none()
         
         binding = user_info.get("subject_binding")

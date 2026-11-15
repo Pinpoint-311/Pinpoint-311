@@ -28,6 +28,7 @@ import pytest
 # dependencies absent, backend/app/ resolves as a namespace package and a guard
 # on "app" would succeed while every import under it failed.
 open311 = pytest.importorskip("app.api.open311")
+from fastapi import Response  # noqa: E402
 pytest.importorskip("sqlalchemy.orm")
 
 from fastapi import HTTPException  # noqa: E402  (after the guard, by design)
@@ -52,6 +53,9 @@ class _Result:
         return list(self._rows)
 
     def scalar_one_or_none(self):
+        return self._scalar
+
+    def scalar(self):
         return self._scalar
 
 
@@ -142,6 +146,7 @@ def test_a_misspelt_status_is_an_error_and_not_an_empty_list():
 async def test_the_staff_list_accepts_a_comma_delimited_status():
     db = RecordingSession()
     await open311.list_requests(
+        response=Response(), limit=open311.STAFF_LIST_DEFAULT,
         status_filter="open, closed",
         service_code=None,
         start_date=None,
@@ -161,6 +166,7 @@ async def test_the_staff_list_accepts_a_comma_delimited_status():
 async def test_the_staff_list_accepts_a_comma_delimited_service_code():
     db = RecordingSession()
     await open311.list_requests(
+        response=Response(), limit=open311.STAFF_LIST_DEFAULT,
         status_filter=None,
         service_code="POTHOLE,STREETLIGHT",
         start_date=None,
@@ -179,6 +185,7 @@ async def test_a_single_status_still_filters_to_that_one_status():
     """The overwhelmingly common call, and the one already in production."""
     db = RecordingSession()
     await open311.list_requests(
+        response=Response(), limit=open311.STAFF_LIST_DEFAULT,
         status_filter="in_progress",
         service_code=None,
         start_date=None,
@@ -187,7 +194,8 @@ async def test_a_single_status_still_filters_to_that_one_status():
         db=db,
         current_user=_Admin(),
     )
-    sql = _sql(db.statements[-1])
+    # The WHERE clause; ORDER BY names 'closed' to put open work first.
+    sql = _sql(db.statements[-1]).split("ORDER BY")[0]
     assert "'in_progress'" in sql
     assert "'open'" not in sql and "'closed'" not in sql
 
@@ -197,6 +205,7 @@ async def test_the_staff_list_rejects_a_status_it_does_not_know():
     db = RecordingSession()
     with pytest.raises(HTTPException) as exc:
         await open311.list_requests(
+            response=Response(), limit=open311.STAFF_LIST_DEFAULT,
             status_filter="open,pending",
             service_code=None,
             start_date=None,
@@ -213,11 +222,18 @@ async def test_the_staff_list_rejects_a_status_it_does_not_know():
 # GET /public/requests
 # --------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _no_rate_limit(monkeypatch):
+    """These call the handler directly, with no HTTP request for the
+    per-caller limit to key on; the limit itself is tested over HTTP."""
+    monkeypatch.setattr(open311.limiter, "enabled", False)
+
+
 @pytest.mark.asyncio
 async def test_the_public_list_accepts_a_comma_delimited_status(no_cache):
     db = RecordingSession()
     await open311.list_public_requests(
-        status="open,closed", service_code=None, limit=None, offset=0, db=db
+        request=None, status="open,closed", service_code=None, limit=open311.PUBLIC_LIST_MAX, offset=0, db=db
     )
     sql = _sql(db.statements[-1])
     assert "IN ('open', 'closed')" in sql or "IN ('closed', 'open')" in sql, sql
@@ -228,7 +244,7 @@ async def test_the_public_list_accepts_a_comma_delimited_status(no_cache):
 async def test_the_public_list_accepts_a_comma_delimited_service_code(no_cache):
     db = RecordingSession()
     await open311.list_public_requests(
-        status=None, service_code="POTHOLE, GRAFFITI", limit=None, offset=0, db=db
+        request=None, status=None, service_code="POTHOLE, GRAFFITI", limit=open311.PUBLIC_LIST_MAX, offset=0, db=db
     )
     sql = _sql(db.statements[-1])
     assert "'POTHOLE'" in sql and "'GRAFFITI'" in sql, sql
@@ -241,7 +257,7 @@ async def test_the_public_list_rejects_an_unknown_status_before_reading_the_cach
     db = RecordingSession()
     with pytest.raises(HTTPException) as exc:
         await open311.list_public_requests(
-            status="nonsense", service_code=None, limit=None, offset=0, db=db
+            request=None, status="nonsense", service_code=None, limit=open311.PUBLIC_LIST_MAX, offset=0, db=db
         )
     assert exc.value.status_code == 400
     assert "nonsense" in str(exc.value.detail)
@@ -267,7 +283,7 @@ async def test_the_same_query_written_two_ways_shares_one_cache_entry(monkeypatc
     monkeypatch.setattr(open311, "redis_client", _KeySpy())
     for raw in ("open,closed", "closed, open"):
         await open311.list_public_requests(
-            status=raw, service_code=None, limit=None, offset=0, db=RecordingSession()
+            request=None, status=raw, service_code=None, limit=open311.PUBLIC_LIST_MAX, offset=0, db=RecordingSession()
         )
     assert keys[0] == keys[1], keys
 
@@ -325,3 +341,22 @@ async def test_the_list_and_the_definition_agree_about_metadata():
     # And the claim is true: `metadata: true` means "there are attributes here".
     if listed["metadata"]:
         assert defined["attributes"], "list advertises metadata the definition does not have"
+
+
+
+@pytest.mark.asyncio
+async def test_the_staff_list_puts_open_work_first_and_says_when_it_was_cut():
+    """It was a silent 100: older open reports vanished from every queue."""
+    class _Counted(RecordingSession):
+        async def execute(self, statement, *a, **kw):
+            self.statements.append(statement)
+            return _Result(scalar=2500)
+
+    db, response = _Counted(), Response()
+    await open311.list_requests(
+        response=response, limit=open311.STAFF_LIST_DEFAULT, status_filter=None, service_code=None,
+        start_date=None, end_date=None, include_deleted=False, db=db, current_user=_Admin())
+    sql = _sql(db.statements[-1])
+    assert "ORDER BY CASE WHEN" in sql and "LIMIT 2000" in sql, sql
+    assert "media_urls" not in sql.split("FROM")[0], "photos are not read for the list"
+    assert response.headers["X-Total-Count"] == "2500" and response.headers["X-Truncated"] == "1"

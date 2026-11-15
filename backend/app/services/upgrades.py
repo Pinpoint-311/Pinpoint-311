@@ -214,9 +214,17 @@ def version_key(v: Optional[str]) -> Optional[tuple]:
     if not m:
         return None
     major, minor, patch, pre = m.groups()
-    pre_key: tuple = (1,) if pre is None else (
-        0, tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")))
+    pre_key: tuple = (1,) if pre is None else (0, tuple(_pre_part(p) for p in pre.split(".")))
     return (int(major), int(minor), int(patch), pre_key)
+
+
+def _pre_part(p: str) -> tuple:
+    """One pre-release identifier, digit runs compared as numbers: rc10 sorts
+    after rc9 (strict semver compares them as text, and every rcN tag here is
+    written that way). The updater's steps._pre_part, kept in step."""
+    if p.isdigit():
+        return (0, int(p), ())
+    return (1, 0, tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.findall(r"\d+|\D+", p)))
 
 
 def is_downgrade(target: Optional[str], current: Optional[str]) -> bool:
@@ -541,12 +549,18 @@ async def notify_admins(kind: str, request_id: Optional[int] = None, actor: Opti
                 logger.debug("[Upgrades] could not configure the email sender: %s", str(exc)[:200])
         from app.services.notifications import NotificationService
         send = NotificationService.get_instance().send_email
+        sent_any = False
         for address in recipients:
             try:
                 await asyncio.to_thread(send, to=address, subject=body["subject"],
                                         body_html=body["html"], body_text=body["text"])
+                sent_any = True
             except Exception as exc:
                 logger.warning("[Upgrades] could not send a request email: %s", str(exc)[:200])
+        if kind == "security_release" and not sent_any:
+            # Nobody was told: forget the tag, so the updater's next report
+            # tries again instead of the release never being announced.
+            await _forget_announced(tag)
     except Exception as exc:
         logger.warning("[Upgrades] request email failed: %s", str(exc)[:300])
 
@@ -564,6 +578,9 @@ def _notes_blocks(notes: str, L, limit: int = 3000) -> List[Dict[str, Any]]:
 
     for raw in notes[:limit].splitlines():
         line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", raw.strip()).replace("**", "").replace("`", "")
+        # No links from the notes at all: they come from the release page,
+        # which is not covered by the signature.
+        line = re.sub(r"(?i)\b(?:https?://|www\.)\S+", "", line).strip()
         if not line:
             flush()
         elif line.startswith("#"):
@@ -596,9 +613,21 @@ def compose_release_email(rel, *, town: str, L, console_url: str = "") -> Tuple[
         blocks.extend(_notes_blocks(rel.notes, L))
     if console_url:
         blocks.append(L.button("Open Version Control", f"{console_url.rstrip('/')}/admin"))
-    blocks.append(L.note("The updater on your server checked this release's signature. "
-                         "You get this email once per security release."))
+    blocks.append(L.note("The updater on your server checked this release's signature and its type. "
+                         "The notes come from the release page. You get this email once per security release."))
     return subject, blocks
+
+
+async def _forget_announced(tag: Optional[str]) -> None:
+    try:
+        from app.db.session import SessionLocal
+        async with SessionLocal() as db:
+            row = await settings_row(db)
+            if row is not None and tag in (row.security_emailed or []):
+                row.security_emailed = [t for t in row.security_emailed if t != tag]
+                await db.commit()
+    except Exception as exc:
+        logger.warning("[Upgrades] could not reset the announcement for %s: %s", tag, type(exc).__name__)
 
 
 def compose_settings_email(actor: str, *, town: str, L) -> Tuple[str, List[Dict[str, Any]]]:

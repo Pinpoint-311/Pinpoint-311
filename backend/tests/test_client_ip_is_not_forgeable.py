@@ -114,6 +114,19 @@ def test_two_residents_behind_the_proxy_get_different_buckets():
     assert (a, b) == (RESIDENT, "203.0.113.99")
 
 
+def test_an_ipv6_client_is_one_bucket_per_64():
+    """One subscriber holds a whole /64; per-address keys would be unlimited."""
+    a = rate_limit_key(_Request(CADDY, "2001:db8:1:2::1"))
+    b = rate_limit_key(_Request(CADDY, "2001:db8:1:2:ffff:ffff:ffff:fffe"))
+    c = rate_limit_key(_Request(CADDY, "2001:db8:1:3::1"))
+    assert a == b == "2001:db8:1:2::/64"
+    assert c != a
+
+
+def test_an_ipv4_mapped_address_is_that_ipv4_client():
+    assert rate_limit_key(_Request(CADDY, f"::ffff:{RESIDENT}")) == RESIDENT
+
+
 # ---------------------------------------------------------------------------
 # trust boundary
 # ---------------------------------------------------------------------------

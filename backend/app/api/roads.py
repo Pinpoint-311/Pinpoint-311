@@ -68,7 +68,8 @@ async def redirect_ended(request: Request, payload: RedirectVisitEnd, db: AsyncS
 
 
 @router.post("/road-check")
-async def road_check(payload: RoadCheckRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("60/minute")
+async def road_check(request: Request, payload: RoadCheckRequest, db: AsyncSession = Depends(get_db)):
     """Would a report here be redirected, and which road decided that?
 
     Unauthenticated: residents use it before submitting. It reveals only what a

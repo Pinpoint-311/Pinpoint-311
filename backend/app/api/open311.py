@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, File, HTTPException, status, Query, Request, Body, UploadFile
+import asyncio
+from fastapi import APIRouter, Depends, File, HTTPException, status, Query, Request, Response, Body, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
@@ -202,11 +203,23 @@ def validated_statuses(raw: Optional[str]) -> Optional[List[str]]:
     return values
 
 
+# The staff list: everything open, then closed ones, up to this many.
+STAFF_LIST_DEFAULT = 2000
+STAFF_LIST_MAX = 5000
+
+# The newest this many when no limit is asked for. Unbounded, one anonymous
+# GET built and serialised every report the town ever had.
+PUBLIC_LIST_MAX = 1000
+
+
 @router.get("/public/requests")
+@limiter.limit("60/minute")
 async def list_public_requests(
+    request: Request,
     status: Optional[str] = Query(None, description="Filter by status (comma-delimited, e.g. open,closed)"),
     service_code: Optional[str] = Query(None, description="Filter by service category (comma-delimited)"),
-    limit: Optional[int] = Query(None, ge=1, description="Max number of results (no limit by default)"),
+    limit: int = Query(PUBLIC_LIST_MAX, ge=1, le=PUBLIC_LIST_MAX,
+                       description=f"Max number of results (newest first; at most {PUBLIC_LIST_MAX})"),
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db)
 ):
@@ -297,7 +310,8 @@ async def list_public_requests(
 
 
 @router.get("/public/requests/{request_id}")
-async def get_public_request_detail(request_id: str, db: AsyncSession = Depends(get_db)):
+@limiter.limit("120/minute")
+async def get_public_request_detail(request: Request, request_id: str, db: AsyncSession = Depends(get_db)):
     """Get full public request details including media - for detail view"""
     result = await db.execute(
         select(ServiceRequest).options(
@@ -307,34 +321,34 @@ async def get_public_request_detail(request_id: str, db: AsyncSession = Depends(
             *direct_link_filters(),
         )
     )
-    request = result.scalar_one_or_none()
-    if not request:
+    sr = result.scalar_one_or_none()
+    if not sr:
         raise HTTPException(status_code=404, detail="Request not found")
     
     # Return full details including media and assignment (but still excluding PII)
     return {
-        "service_request_id": request.service_request_id,
-        "service_code": request.service_code,
-        "service_name": request.service_name,
-        "description": request.description,  # Full description
-        "status": request.status,
-        "address": request.address,
-        "lat": request.lat,
-        "long": request.long,
-        "requested_datetime": request.requested_datetime.isoformat() if request.requested_datetime else None,
-        "updated_datetime": request.updated_datetime.isoformat() if request.updated_datetime else None,
-        "closed_substatus": request.closed_substatus,
-        "media_urls": request.media_urls or [],  # Full array of photo data for detail view
+        "service_request_id": sr.service_request_id,
+        "service_code": sr.service_code,
+        "service_name": sr.service_name,
+        "description": sr.description,  # Full description
+        "status": sr.status,
+        "address": sr.address,
+        "lat": sr.lat,
+        "long": sr.long,
+        "requested_datetime": sr.requested_datetime.isoformat() if sr.requested_datetime else None,
+        "updated_datetime": sr.updated_datetime.isoformat() if sr.updated_datetime else None,
+        "closed_substatus": sr.closed_substatus,
+        "media_urls": sr.media_urls or [],  # Full array of photo data for detail view
         # The COUNT of photos held back for a staff check -- never the photos,
         # which are unredacted by definition and live on the staff-only detail
         # schema. Without this the resident who attached one sees a report with
         # no photo and no explanation, which reads as "it was lost"; the tracker
         # says "waiting to be checked" instead. See
         # models.ServiceRequest.photos_pending_review.
-        "photos_pending_review": request.photos_pending_review,
-        "completion_message": request.completion_message,
-        "completion_photo_url": request.completion_photo_url,  # Full completion photo
-        "assigned_department_name": request.assigned_department.name if request.assigned_department else None,
+        "photos_pending_review": sr.photos_pending_review,
+        "completion_message": sr.completion_message,
+        "completion_photo_url": sr.completion_photo_url,  # Full completion photo
+        "assigned_department_name": sr.assigned_department.name if sr.assigned_department else None,
     }
 
 
@@ -511,23 +525,65 @@ async def verify_audit_log(
     if not request:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    entries = (await db.execute(
-        select(RequestAuditLog)
+    # The chain is table-wide, not per request: each row links to the row
+    # written just before it, whichever request that was. So each entry's link
+    # is checked against its predecessor by id, fetched alongside it.
+    from sqlalchemy.orm import aliased
+    prev = aliased(RequestAuditLog)
+    predecessor_hash = (
+        select(prev.entry_hash)
+        .where(prev.id < RequestAuditLog.id)
+        .order_by(prev.id.desc())
+        .limit(1)
+        .correlate(RequestAuditLog)
+        .scalar_subquery()
+    )
+    rows = (await db.execute(
+        select(RequestAuditLog, predecessor_hash)
         .where(RequestAuditLog.service_request_id == request.id)
         .order_by(RequestAuditLog.id.asc())
-    )).scalars().all()
+    )).all()
+    entries = [row[0] for row in rows]
 
     tampered = []
-    legacy_scheme = 0
-    for e in entries:
+    legacy_scheme = []
+    unlinked = {}          # entry id -> the previous_hash that did not match
+    seen_hashed = False
+    for e, before in rows:
         if not e.entry_hash:
-            continue  # legacy entry written before hashing existed
-        if compute_request_audit_hash(e, e.previous_hash) == e.entry_hash:
-            continue  # keyed (HMAC) chain — strongest guarantee
-        if compute_request_audit_hash_legacy(e, e.previous_hash) == e.entry_hash:
-            legacy_scheme += 1  # pre-HMAC row, still chain-consistent
+            # Unhashed rows predate hashing. Once this request has a hashed
+            # row, an unhashed one after it was written around the chain.
+            if seen_hashed:
+                tampered.append(e.id)
             continue
-        tampered.append(e.id)
+        seen_hashed = True
+        if compute_request_audit_hash(e, e.previous_hash) == e.entry_hash:
+            pass  # keyed (HMAC) chain — strongest guarantee
+        elif compute_request_audit_hash_legacy(e, e.previous_hash) == e.entry_hash:
+            legacy_scheme.append(e.id)  # pre-HMAC row, still chain-consistent
+        else:
+            tampered.append(e.id)
+            continue
+        if e.previous_hash != before:
+            unlinked[e.id] = e.previous_hash
+
+    # A link that names no row at all means the row it named was removed. One
+    # that names a row other than the one just before it is two writers that
+    # linked to the same predecessor before the chain lock existed (or wrote a
+    # flush out of order): the HMAC rules out a forged link, so it is reported
+    # but not counted as tampering.
+    concurrent = []
+    if unlinked:
+        named = {h for h in unlinked.values() if h}
+        present = set((await db.execute(
+            select(RequestAuditLog.entry_hash).where(RequestAuditLog.entry_hash.in_(named))
+        )).scalars().all()) if named else set()
+        for entry_id, link in unlinked.items():
+            if link and link in present:
+                concurrent.append(entry_id)
+            else:
+                tampered.append(entry_id)
+        tampered.sort()
 
     hashed = [e for e in entries if e.entry_hash]
     return {
@@ -535,7 +591,9 @@ async def verify_audit_log(
         "total_entries": len(entries),
         "verified_entries": len(hashed),
         "legacy_unhashed": len(entries) - len(hashed),
-        "legacy_scheme_entries": legacy_scheme,
+        "legacy_scheme_entries": len(legacy_scheme),
+        "legacy_scheme_entry_ids": legacy_scheme,
+        "concurrent_link_entry_ids": concurrent,
         "intact": len(tampered) == 0,
         "tampered_entry_ids": tampered,
     }
@@ -586,7 +644,7 @@ async def get_public_audit_log(request_id: str, db: AsyncSession = Depends(get_d
             "actor_type": e.actor_type,
             "actor_name": e.actor_name if e.actor_type == "resident" else "Staff",
             "created_at": e.created_at,
-            "extra_data": _public_audit_extra(e),
+            "extra_data": _public_audit_extra(e, request.completion_message),
         }
         for e in entries
     ]
@@ -601,10 +659,18 @@ async def get_public_audit_log(request_id: str, db: AsyncSession = Depends(get_d
 _PUBLIC_AUDIT_EXTRA_KEYS = ("substatus", "completion_message")
 
 
-def _public_audit_extra(entry) -> Optional[dict]:
+def _public_audit_extra(entry, completion_message: Optional[str] = None) -> Optional[dict]:
+    """`completion_message` is the request's current one, not the copy in the
+    audit row: retention scrubs the request's field, and the append-only audit
+    row cannot be scrubbed, so serving the row's copy would outlive the scrub."""
     if entry.action != "status_change" or not isinstance(entry.extra_data, dict):
         return None
     kept = {k: entry.extra_data[k] for k in _PUBLIC_AUDIT_EXTRA_KEYS if k in entry.extra_data}
+    if "completion_message" in kept:
+        if completion_message:
+            kept["completion_message"] = completion_message
+        else:
+            del kept["completion_message"]
     return kept or None
 
 
@@ -962,7 +1028,7 @@ async def screen_photo(
     from app.services import image_redaction, photo_handles, photo_provenance
 
     # Read now: the bytes that are kept have had their metadata stripped.
-    provenance = photo_provenance.read_marker(raw)
+    provenance = await asyncio.to_thread(photo_provenance.read_marker, raw)
     media = f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
     verdict, batch = await image_redaction.screen_and_redact([media])
 
@@ -1121,7 +1187,107 @@ async def create_request(
             detail="This route is for the town's own report form. Open311 clients: "
                    "POST /api/open311/v2/requests.json with an api_key.",
         )
+    # The portal uploads photos; it never links them. A URL here could only be
+    # published unscreened or fetched by the server on a stranger's behalf.
+    from app.services import photo_handles
+    if any(not (isinstance(m, str) and (photo_handles.is_handle(m) or m.startswith("data:image/")))
+           for m in (request_data.media_urls or [])):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail="Photos must be uploaded, not linked.")
+    request_data.matched_asset = await _verified_asset(db, request_data.matched_asset)
+    request_data.custom_fields = await _portal_custom_fields(db, request_data)
     return await _intake_resident_report(db, request_data, source="resident_portal")
+
+
+def _feature_asset_id(feature) -> str:
+    """The id the portal sends for a picked asset: asset_id, else id."""
+    props = feature.get("properties") if isinstance(feature, dict) else None
+    props = props if isinstance(props, dict) else {}
+    value = props.get("asset_id") or props.get("id") or feature.get("id")
+    return str(value).strip() if value not in (None, "") else ""
+
+
+async def _verified_asset(db: AsyncSession, claimed) -> Optional[dict]:
+    """The picked asset as the town's own layer describes it, or None.
+
+    The browser's copy is not trusted: staff, work orders and the research
+    export read these properties as the town's data. Looked up by layer id (or
+    name, which is what the portal sends) and asset id among the layers shown
+    to residents; anything not found there is dropped.
+    """
+    if not isinstance(claimed, dict):
+        return None
+    asset_id = str(claimed.get("asset_id") or "").strip()
+    if not asset_id or len(asset_id) > 200:
+        return None
+    from app.models import MapLayer
+    query = select(MapLayer).where(MapLayer.is_active == True,
+                                   MapLayer.show_on_resident_portal == True)
+    layer_id = claimed.get("layer_id")
+    if isinstance(layer_id, int) and not isinstance(layer_id, bool) and layer_id > 0:
+        query = query.where(MapLayer.id == layer_id)
+    elif isinstance(claimed.get("layer_name"), str) and claimed["layer_name"].strip():
+        query = query.where(MapLayer.name == claimed["layer_name"].strip()[:100])
+    else:
+        return None
+    for layer in (await db.execute(query)).scalars().all():
+        geojson = layer.geojson if isinstance(layer.geojson, dict) else {}
+        for feature in geojson.get("features") or []:
+            if isinstance(feature, dict) and _feature_asset_id(feature) == asset_id:
+                props = feature.get("properties") if isinstance(feature.get("properties"), dict) else {}
+                return {
+                    "layer_name": layer.name,
+                    "layer_id": layer.id,
+                    "asset_id": asset_id,
+                    "asset_type": props.get("asset_type") or layer.name,
+                    "properties": props,
+                    "distance_meters": 0,
+                }
+    return None
+
+
+async def _portal_custom_fields(db: AsyncSession, request_data: ServiceRequestCreate) -> dict:
+    """The portal's answers, checked against the category's questions.
+
+    Same rules as the Open311 path (_map_attributes) for what is kept: keyed by
+    question label, a list question's answer must be one of its options.
+    Answers to questions the category does not ask are dropped (a draft can
+    carry them over from another category). Required answers are left to the
+    form, as before.
+    """
+    answers = request_data.custom_fields or {}
+    if not answers:
+        return {}
+    service = (await db.execute(
+        select(ServiceDefinition).where(ServiceDefinition.service_code == request_data.service_code,
+                                        ServiceDefinition.is_active == True)
+    )).scalar_one_or_none()
+    if service is None:
+        return {}  # intake refuses the unknown category
+    kept: dict = {}
+    for question in _custom_questions(service):
+        label = question["label"]
+        if label not in answers:
+            continue
+        raw = answers[label]
+        values = raw if isinstance(raw, list) else [raw]
+        values = [str(v).strip() for v in values if v is not None and str(v).strip()]
+        if not values:
+            continue
+        options = _question_options(question)
+        datatype = _QUESTION_DATATYPES.get(question.get("type"), "string")
+        if datatype in ("singlevaluelist", "multivaluelist") and options:
+            if any(v not in options for v in values):
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    detail=f"Choose one of the listed answers for {label}.")
+        if datatype == "multivaluelist":
+            kept[label] = values
+        else:
+            if len(values) > 1:
+                raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                    detail=f"{label} takes one answer.")
+            kept[label] = values[0]
+    return kept
 
 
 async def _intake_resident_report(
@@ -1227,8 +1393,15 @@ async def _intake_resident_report(
                    "can't be submitted. Remove it and submit again.",
         )
 
+    # A hosted photo (an Open311 client's media_url) is never fetched here, so
+    # nothing screened or blurred it: it waits for staff like any photo we
+    # could not clear. The portal refuses links before this point.
+    hosted = [(slot, value) for slot, value in resolved.inline if _is_hosted_media(value)]
+    resolved.inline = [(slot, value) for slot, value in resolved.inline
+                       if not _is_hosted_media(value)]
+
     inline_media = [value for _, value in resolved.inline]
-    photo_markers = _photo_markers(resolved, inline_media)
+    photo_markers = await asyncio.to_thread(_photo_markers, resolved, inline_media)
     verdict, redacted = await image_redaction.screen_and_redact(inline_media)
     if verdict.should_block:
         logger.info("[CREATE REQUEST] blocked: explicit image")
@@ -1255,7 +1428,9 @@ async def _intake_resident_report(
     # Photos the detector could not clear. They are NOT put in media_urls -- see
     # ServiceRequest.media_pending_review -- so no public surface can render one
     # by forgetting a filter, and the report itself still goes through.
-    pending_review = [p for p in (list(resolved.withheld) + list(redacted.withheld))
+    pending_review = [p for p in (list(resolved.withheld) + list(redacted.withheld)
+                                  + [{"media": value, "reason": "not-inline-image"}
+                                     for _, value in hosted])
                       if p.get("media")]
     if pending_review:
         logger.warning("[CREATE REQUEST] %d photo(s) held for staff review: %s",
@@ -1435,8 +1610,10 @@ async def _finalize_new_request(
     # AI). Never blocks intake — flags for staff review; the AI photo/text
     # assessment folds in later (analyze_request) when a provider is configured.
     try:
+        import asyncio
         from app.services.content_moderation import scan_text
-        mod = scan_text(service_request.description or "")
+        # Off the loop: CPU-bound and linear in the text (see screen_text).
+        mod = await asyncio.to_thread(scan_text, service_request.description or "")
         if mod.flagged:
             service_request.flagged = True
             service_request.flag_reason = mod.reason()[:255]
@@ -1493,6 +1670,7 @@ async def _finalize_new_request(
 
 @router.get("/staff/requests", response_model=List[ServiceRequestResponse])
 async def list_requests(
+    response: Response,
     status_filter: Optional[str] = Query(
         None, alias="status", description="Filter by status (comma-delimited, e.g. open,closed)"),
     service_code: Optional[str] = Query(
@@ -1500,6 +1678,7 @@ async def list_requests(
     start_date: Optional[datetime] = None,
     end_date: Optional[datetime] = None,
     include_deleted: bool = False,
+    limit: int = Query(STAFF_LIST_DEFAULT, ge=1, le=STAFF_LIST_MAX),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_staff)
 ):
@@ -1508,8 +1687,22 @@ async def list_requests(
     This was `GET /requests.json` until that path became the public GeoReport
     v2 list. The staff app reads reporter contact details and triage fields
     from here, so it is a separate, staff-only route.
+
+    Open and in-progress requests come first, then closed ones, newest first
+    within each, up to `limit`. It was a silent 100: the dashboard loads this
+    once, so from the 101st report on, older open work vanished from every
+    queue with nothing saying so. X-Total-Count says how many matched, and
+    X-Truncated is set when the list was cut.
     """
-    query = select(ServiceRequest).order_by(ServiceRequest.requested_datetime.desc())
+    from sqlalchemy import case
+    from sqlalchemy.orm import defer
+    query = select(ServiceRequest).options(
+        # Not in the list response; photos are base64 and would be read for
+        # every row only to be dropped.
+        defer(ServiceRequest.media_urls), defer(ServiceRequest.ai_analysis),
+        defer(ServiceRequest.gis_context),
+    ).order_by(case((ServiceRequest.status == "closed", 1), else_=0),
+               ServiceRequest.requested_datetime.desc())
     
     # Filter out deleted unless admin requests them
     if not include_deleted or current_user.role != "admin":
@@ -1540,8 +1733,14 @@ async def list_requests(
     if end_date:
         query = query.where(ServiceRequest.requested_datetime <= end_date)
     
-    result = await db.execute(query.limit(100))
-    return result.scalars().all()
+    from sqlalchemy import func
+    total = (await db.execute(select(func.count()).select_from(query.order_by(None).subquery()))).scalar() or 0
+    result = await db.execute(query.limit(limit))
+    rows = result.scalars().all()
+    response.headers["X-Total-Count"] = str(total)
+    if total > len(rows):
+        response.headers["X-Truncated"] = "1"
+    return rows
 
 
 @router.get("/staff/requests/{request_id}", response_model=ServiceRequestDetailResponse)
@@ -1757,7 +1956,15 @@ async def update_request_status(
             if field == "flagged":
                 logger.debug(f"[LEGAL HOLD] Setting flagged from {request.flagged} to {value} for request {request.service_request_id}")
         setattr(request, field, value)
-    
+
+    # Reopened: the closure belongs to the closing that no longer stands. Left
+    # in place, the public list kept showing the old closing message, and a
+    # later close with no new message re-sent it to the resident.
+    if request.status != "closed" and old_status == "closed":
+        for field in ("closed_datetime", "closed_substatus", "completion_message"):
+            if field not in update_dict:
+                setattr(request, field, None)
+
     request.updated_datetime = datetime.now(timezone.utc)
     
     # Force flush to ensure changes are written
@@ -1851,8 +2058,9 @@ async def update_request_status(
     # skipped and each person's Notification Settings apply (the worker does
     # both). Taking someone off a request notifies nobody, and residents are
     # never told about internal reassignment.
-    if (assignee_changed and new_assignee) or (
-            department_changed and new_department_id is not None and not new_assignee):
+    assignment_notified = bool((assignee_changed and new_assignee) or (
+        department_changed and new_department_id is not None and not new_assignee))
+    if assignment_notified:
         from app.tasks.service_requests import notify_staff_of_assignment
         enqueue(notify_staff_of_assignment, request.id, actor=current_user.username)
     
@@ -1873,7 +2081,11 @@ async def update_request_status(
         )
 
         # Notify assigned staff / department (respects each user's preferences).
-        enqueue(notify_staff_of_activity, request.id, "status_changes", actor=current_user.username)
+        # Not when this same save reassigned it: the assignment email above
+        # already goes to the same people, and a second one for one save is
+        # noise they learn to ignore.
+        if not assignment_notified:
+            enqueue(notify_staff_of_activity, request.id, "status_changes", actor=current_user.username)
 
         # Mirror the status change to linked govtech platforms
         from app.tasks.integrations import push_status_to_integrations
@@ -1987,10 +2199,15 @@ async def review_withheld_photo(
         raise HTTPException(status_code=404, detail="No photo awaiting review at that position")
 
     entry = pending.pop(index)
+    markers = None
     if release:
         media = list(sr.media_urls or [])
         media.append(entry.get("media"))
         sr.media_urls = media[:3]
+        # The "submitted" entry left this photo's AI marker at photo=None, as it
+        # had no place in media_urls then. It has one now; the held copy is the
+        # original upload, so its marker is read straight off it.
+        markers = await asyncio.to_thread(_released_photo_markers, entry.get("media"), len(media))
     sr.media_pending_review = pending
     sr.updated_datetime = datetime.now(timezone.utc)
 
@@ -2001,6 +2218,7 @@ async def review_withheld_photo(
         new_value="released" if release else "discarded",
         actor_type="admin" if current_user.role == "admin" else "staff",
         actor_name=current_user.username,
+        extra_data={"photo_ai_markers": markers} if markers else None,
     ))
 
     await db.commit()
@@ -2256,6 +2474,10 @@ async def _validate_intake_staff_options(db: AsyncSession, intake_data: ManualIn
     return department_id, username
 
 
+def _is_hosted_media(value) -> bool:
+    return isinstance(value, str) and value.strip().lower().startswith(("http://", "https://"))
+
+
 def _photo_markers(resolved, inline_media) -> list:
     """(submitted slot, marker) for each photo carrying an AI marker: from the
     handles, which read it at pick time, and from the inline photos, read here
@@ -2276,6 +2498,17 @@ def _place_markers(found: list, slots: dict) -> list:
     Staff-only: _public_audit_extra never passes this key."""
     position = {slot: i + 1 for i, slot in enumerate(sorted(slots))}
     return [{**marker, "photo": position.get(slot)} for slot, marker in found]
+
+
+def _released_photo_markers(media, position: int) -> list:
+    """The AI marker of a held photo staff just published, placed at its new
+    1-based position in media_urls. Nothing if it fell past the 3-photo cap
+    (it is not shown) or carries no marker."""
+    from app.services import photo_provenance
+    if position > 3:
+        return []
+    marker = photo_provenance.read_marker_from_data_uri(media)
+    return [{**marker, "photo": position}] if marker else []
 
 
 async def _redeem_intake_media(db: AsyncSession, media, flagged=(), markers=None):
@@ -2311,7 +2544,8 @@ async def _redeem_intake_media(db: AsyncSession, media, flagged=(), markers=None
             },
         )
 
-    found = _photo_markers(resolved, [value for _, value in resolved.inline]) if markers is not None else []
+    found = (await asyncio.to_thread(_photo_markers, resolved, [value for _, value in resolved.inline])
+             if markers is not None else [])
     redacted = await image_redaction.redact_media([value for _, value in resolved.inline])
     # Rebuild the order the photos were attached in. redact_media's early
     # returns leave `kept` empty while still returning every photo, so an empty

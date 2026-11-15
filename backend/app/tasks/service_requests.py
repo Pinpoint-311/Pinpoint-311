@@ -4,6 +4,7 @@ from app.models import ServiceRequest
 from app.services.notifications import notification_service
 from app.services import email_layout as L
 from app.services.town_time import format_town
+from app.core.sanitize import mask_email
 from sqlalchemy import select
 import asyncio
 import logging
@@ -552,10 +553,18 @@ def send_notification(request_id: int, notification_type: str):
     try:
         return run_async(_notify())
     except Exception as e:
+        logger.error("[Notification] send_notification failed for request %s: %s", request_id, type(e).__name__)
         return {"status": "error", "error": str(e)}
 
 
 @celery_app.task
+def is_placeholder_email(email) -> bool:
+    """manual-...@intake.local, integration-...@intake.local,
+    archived-...@retention.local: not a mailbox. Sending to one bounces and
+    harms the town's sender reputation."""
+    return (email or "").strip().lower().rsplit("@", 1)[-1].split(".")[-1] == "local"
+
+
 def send_branded_notification(request_id: int, notification_type: str, old_status: str = None, completion_message: str = None):
     """Send branded notification (email/SMS) using township branding from SystemSettings"""
     import logging
@@ -601,10 +610,7 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
             if getattr(request, "contact_opt_out", False):
                 logger.info(f"[Notification] Skipping {notification_type} for {request.service_request_id}: resident opted out")
                 return {"status": "skipped", "reason": "resident opted out"}
-            # A placeholder address (manual-...@intake.local, integration-...@
-            # intake.local, archived-...@retention.local) is not a mailbox:
-            # sending to it bounces and harms the town's sender reputation.
-            if (request.email or "").strip().lower().rsplit("@", 1)[-1].split(".")[-1] == "local":
+            if is_placeholder_email(request.email):
                 email_enabled = False
                 if not (sms_enabled and request.phone):
                     return {"status": "skipped", "reason": "no deliverable contact"}
@@ -629,16 +635,16 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
                     return text
             
             if notification_type == "confirmation":
-                # Translate service name and description for confirmation
+                # The confirmation carries the category and the tracking link,
+                # not the description (see email_templates._confirmation_parts).
                 service_name_translated = await translate_if_needed(request.service_name)
-                description_translated = await translate_if_needed(request.description or "")
                 
                 # Send branded confirmation email if enabled
                 if email_enabled and request.email:
                     await notification_service.send_request_confirmation_branded_async(
                         request_id=str(request.service_request_id),
                         service_name=service_name_translated,
-                        description=description_translated,
+                        description="",
                         address=request.address,
                         email=request.email,
                         phone=request.phone,
@@ -658,8 +664,6 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
                         township_name, 
                         portal_url,
                         service_name=service_name_translated,
-                        description=description_translated,
-                        address=request.address or ""
                     )
                     # Translate SMS message as well
                     sms_translated = await translate_if_needed(sms_message)
@@ -706,8 +710,13 @@ def send_branded_notification(request_id: int, notification_type: str, old_statu
 
 
 @celery_app.task
-def send_comment_notification_task(request_id: int, comment_author: str, comment_content: str):
-    """Send notification when staff leaves a public comment on a request"""
+def send_comment_notification_task(request_id: int, comment_author: str, comment_id):
+    """Send notification when staff leaves a public comment on a request.
+
+    Takes the comment's id and loads the text here, so the body never rides in
+    the broker message. A str is a message queued by older API code that still
+    carried the text.
+    """
     import logging
     logger = logging.getLogger(__name__)
     
@@ -734,8 +743,31 @@ def send_comment_notification_task(request_id: int, comment_author: str, comment
             request = result.scalar_one_or_none()
             if not request:
                 return {"error": "Request not found"}
-            
-            logger.info(f"[Notification] Sending comment notification for request {request.service_request_id} to {request.email}")
+            # The same gates as every other resident message
+            # (send_branded_notification): replies went to residents who had
+            # asked not to be contacted, and to placeholder addresses.
+            from app.services import capability_switches
+            if not await capability_switches.enabled("email"):
+                return {"status": "skipped", "reason": "email disabled"}
+            if getattr(request, "contact_opt_out", False):
+                return {"status": "skipped", "reason": "resident opted out"}
+            if not request.email or is_placeholder_email(request.email):
+                return {"status": "skipped", "reason": "no deliverable contact"}
+
+            if isinstance(comment_id, str):
+                comment_content = comment_id
+            else:
+                from app.models import RequestComment
+                comment_content = (await db.execute(
+                    select(RequestComment.content)
+                    .where(RequestComment.id == comment_id)
+                    .where(RequestComment.service_request_id == request_id)
+                )).scalar_one_or_none()
+                if comment_content is None:
+                    # Deleted (or scrubbed) before the worker got to it.
+                    return {"error": "Comment not found"}
+
+            logger.info(f"[Notification] Sending comment notification for request {request.service_request_id}")
             
             # Get user's preferred language for translation
             preferred_lang = request.preferred_language or "en"
@@ -990,6 +1022,7 @@ New request: {request.service_name}
     try:
         return run_async(_notify())
     except Exception as e:
+        logger.error("[Notification] send_department_notification failed for request %s: %s", request_id, type(e).__name__)
         return {"status": "error", "error": str(e)}
 
 
@@ -1230,6 +1263,7 @@ def notify_staff_of_activity(request_id: int, event: str, actor: str = None, aud
     try:
         return run_async(_notify())
     except Exception as e:
+        logger.error("[Notification] notify_staff_of_activity failed for request %s: %s", request_id, type(e).__name__)
         return {"status": "error", "error": str(e)}
 
 
@@ -1361,6 +1395,7 @@ def notify_staff_of_assignment(request_id: int, actor: str = None):
     try:
         return run_async(_notify())
     except Exception as e:
+        logger.error("[Notification] notify_staff_of_assignment failed for request %s: %s", request_id, type(e).__name__)
         return {"status": "error", "error": str(e)}
 
 
@@ -1539,21 +1574,22 @@ def enforce_retention_policy():
                     break
                 batches += 1
                 archived_this_batch = 0
-                for record in records:
+                # Plain values: a rollback below expires the ORM rows.
+                for record_id, public_id in [(r.id, r.service_request_id) for r in records]:
                     try:
-                        result = await archive_record(db, record.id, archive_mode, scrub_fields)
+                        result = await archive_record(db, record_id, archive_mode, scrub_fields)
                         if result["status"] in ["anonymized", "deleted"]:
                             archived_count += 1
                             archived_this_batch += 1
                         else:
                             skipped_count += 1
-                            logger.info(
-                                "[Retention] Skipped %s: %s",
-                                record.service_request_id, result.get("message"),
-                            )
+                            logger.info("[Retention] Skipped %s: %s", public_id, result.get("message"))
                     except Exception as e:
-                        errors.append({"record_id": record.id, "error": str(e)})
-                        logger.error("[Retention] Error archiving %s: %s", record.id, e)
+                        # Without the rollback the session stays failed and every
+                        # later record in the run errors too.
+                        await db.rollback()
+                        errors.append({"record_id": record_id, "error": type(e).__name__})
+                        logger.error("[Retention] Error archiving %s: %s", record_id, type(e).__name__)
                 if archived_this_batch == 0:
                     # Nothing in that batch could be acted on, and the query is
                     # deterministic, so the next one would return the same rows.
@@ -1570,7 +1606,8 @@ def enforce_retention_policy():
                 archived_count, skipped_count, len(errors), batches,
             )
             return {
-                "status": "success",
+                # Not "success" when records failed: the run did not do its job.
+                "status": "partial" if errors else "success",
                 "retention_days": retention_days,
                 "mode": archive_mode,
                 "archived": archived_count,
@@ -1907,7 +1944,7 @@ def send_weekly_digest(force: bool = False):
                     from_name=f"{township_name} 311",
                 )
                 sent_count += 1
-                logger.info(f"[Weekly Digest] Sent to {staff.email}")
+                logger.info(f"[Weekly Digest] Sent to {mask_email(staff.email)}")
             
             return {
                 "status": "success",
@@ -2157,7 +2194,7 @@ def proactive_health_scan():
                     )
                     delivered = (sent is not False) or delivered
                 except Exception as e:
-                    logger.warning(f"[proactive] failed to email {admin.email}: {e}")
+                    logger.warning(f"[proactive] failed to email {mask_email(admin.email)}: {e}")
 
             if not delivered:
                 # Nothing reached anybody, so nothing is recorded. The next

@@ -531,15 +531,14 @@ def _confirmation_parts(i18n, township_name, request_id, service_name,
     heading with an exclamation mark. A restatement is not information. What
     is left is the reference number, what was reported, where, and the link
     that tracks it.
+
+    The description is not repeated: the email or phone typed in may not be
+    the reporter's, and the resident's own words would then go to a stranger. The
+    tracking link shows it to whoever holds the reference. `description` is
+    accepted and ignored so older callers keep working.
     """
     tracking_url = _tracking_url(portal_url, request_id)
-    rows = [
-        (i18n.get("request_id", "Request ID"), request_id),
-        (i18n.get("category", "Category"), service_name),
-        (i18n.get("description", "Description"), (description or "")[:200]),
-    ]
-    if address:
-        rows.append((i18n.get("location", "Location"), address))
+    rows = _request_rows(i18n, request_id, service_name, address)
     blocks = [
         L.hero(i18n.get("request_received", "Request received"), eyebrow=service_name,
                status=f"#{request_id}", step=0, steps=_steps(i18n), dates=step_dates),
@@ -801,19 +800,13 @@ def build_sms_confirmation(request_id: str, township_name: str, portal_url: str 
     """Build SMS message for request confirmation."""
     tracking_link = f"{portal_url}/#track/{request_id}" if portal_url else ""
     
-    # Truncate description for SMS
-    short_desc = description[:60] + "..." if len(description) > 60 else description
+    # Category, reference and link only: no description or address (see
+    # _confirmation_parts). The parameters stay for older callers.
     
     message = f"""{township_name} 311
 Your request has been received.
 
 {service_name}"""
-    
-    if short_desc:
-        message += f"\n\"{short_desc}\""
-    
-    if address:
-        message += f"\n{address}"
     
     message += f"\n\nRef: {request_id}"
 
@@ -870,19 +863,13 @@ async def build_sms_confirmation_async(
     i18n = await get_i18n_async(language)
     tracking_link = f"{portal_url}/#track/{request_id}" if portal_url else ""
     
-    # Truncate description for SMS
-    short_desc = description[:60] + "..." if len(description) > 60 else description
+    # Category, reference and link only: no description or address (see
+    # _confirmation_parts). The parameters stay for older callers.
     
     message = f"""{township_name} 311
 {i18n.get("sms_received", "Your request has been received.")}
 
 {service_name}"""
-    
-    if short_desc:
-        message += f'\n"{short_desc}"'
-    
-    if address:
-        message += f"\n{address}"
     
     message += f"\n\n{i18n.get('sms_ref', 'Ref')}: {request_id}"
     
