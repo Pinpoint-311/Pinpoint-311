@@ -880,6 +880,20 @@ select {
     min-height: 44px;
 }
 
+/* Native dropdown lists. Windows draws a <select>'s open list on a white
+ * background but takes the text colour from the select, which is white here:
+ * every option but the highlighted one was invisible. A dark colour scheme and
+ * an explicit option colour give the same list on every platform. */
+select {
+    color-scheme: dark;
+}
+
+select option,
+select optgroup {
+    background-color: #1e1b4b;
+    color: #fff;
+}
+
 /* Links need min touch target only when standalone, not inline */
 a:not(p a):not(li a):not(td a):not(span a):not(.inline-link) {
     min-height: 44px;
