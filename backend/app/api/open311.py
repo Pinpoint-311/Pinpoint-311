@@ -1698,8 +1698,11 @@ async def list_requests(
     from sqlalchemy.orm import defer
     query = select(ServiceRequest).options(
         # Not in the list response; photos are base64 and would be read for
-        # every row only to be dropped.
-        defer(ServiceRequest.media_urls), defer(ServiceRequest.ai_analysis),
+        # every row only to be dropped. ai_analysis IS in the list response
+        # (ServiceRequestResponse): deferring it made serialisation lazy-load it
+        # outside the session and the whole list answered 500 once any row had
+        # an analysis (tests/test_staff_list_columns.py).
+        defer(ServiceRequest.media_urls),
         defer(ServiceRequest.gis_context),
     ).order_by(case((ServiceRequest.status == "closed", 1), else_=0),
                ServiceRequest.requested_datetime.desc())
