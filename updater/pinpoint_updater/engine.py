@@ -57,7 +57,7 @@ class Engine:
         self.instance: InstanceConfig = self.config.instance(self.name)
         self.compose = Compose(self.instance, self.runner)
         self.verifier = CosignVerifier(self.config.trust, self.runner)
-        self.probe = self.probe or AppProbe(self.instance.app_url)
+        self.probe = self.probe or AppProbe(self.instance.app_url, api_url=self.instance.api_url)
         self.deps = steps.Deps(
             config=self.config, name=self.name, instance=self.instance, source=self.source,
             verifier=self.verifier, compose=self.compose, probe=self.probe, insecure=self.insecure,

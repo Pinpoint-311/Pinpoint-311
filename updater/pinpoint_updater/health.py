@@ -20,8 +20,15 @@ class ProbeError(RuntimeError):
 
 
 class AppProbe:
-    def __init__(self, app_url: str, *, timeout: float = 10.0, transport: Optional[httpx.BaseTransport] = None):
+    """Probes an instance. Pages go to ``app_url``; ``/api/...`` goes to
+    ``api_url`` when the instance has one (the backend's loopback port). Not
+    every layout proxies /api through the frontend container: where the front
+    proxy routes it, the frontend answers /api/health/quick with the page."""
+
+    def __init__(self, app_url: str, *, api_url: Optional[str] = None, timeout: float = 10.0,
+                 transport: Optional[httpx.BaseTransport] = None):
         self.app_url = app_url.rstrip("/")
+        self.api_url = (api_url or app_url).rstrip("/")
         self._client = httpx.Client(
             timeout=timeout, follow_redirects=False, transport=transport,
             headers={"User-Agent": f"pinpoint-updater/{__version__}"},
@@ -32,9 +39,9 @@ class AppProbe:
 
     def quick(self) -> dict[str, Any]:
         try:
-            resp = self._client.get(f"{self.app_url}/api/health/quick")
+            resp = self._client.get(f"{self.api_url}/api/health/quick")
         except httpx.HTTPError as exc:
-            raise ProbeError(f"{self.app_url} unreachable ({exc.__class__.__name__})") from None
+            raise ProbeError(f"{self.api_url} unreachable ({exc.__class__.__name__})") from None
         if resp.status_code != 200:
             raise ProbeError(f"/api/health/quick answered {resp.status_code}")
         try:
@@ -47,6 +54,7 @@ class AppProbe:
 
     def status(self, path: str) -> int:
         try:
-            return self._client.get(f"{self.app_url}{path}").status_code
+            base = self.api_url if path.startswith("/api/") else self.app_url
+            return self._client.get(f"{base}{path}").status_code
         except httpx.HTTPError:
             return 0

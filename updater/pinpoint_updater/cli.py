@@ -323,7 +323,7 @@ def _releases(args, cfg, source, hooks) -> int:
             context["current"] = read_lock(inst.lock_path).current.as_dict()
         except LockFileError as exc:
             context["current_error"] = str(exc)
-        probe = hooks.probe_factory(inst.app_url) if hooks.probe_factory else AppProbe(inst.app_url)
+        probe = hooks.probe_factory(inst.app_url) if hooks.probe_factory else AppProbe(inst.app_url, api_url=inst.api_url)
         try:
             health = probe.quick()
         except ProbeError as exc:
