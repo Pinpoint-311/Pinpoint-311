@@ -144,6 +144,34 @@ export function firstPolygonRings(geojson: unknown): LatLng[][] {
     return rings.map(ring => ring.map(([lng, lat]) => ({ lat, lng })));
 }
 
+/**
+ * Every polygon in a GeoJSON, each as its rings (ring 0 the outer boundary,
+ * the rest holes): all features of a collection, all parts of a MultiPolygon.
+ * A boundary made of several shapes -- a county's municipalities, a town with
+ * a detached piece -- needs all of them; a place inside another (an enclave)
+ * stays a hole in the surrounding one.
+ */
+export function boundaryPolygons(geojson: unknown): LatLng[][][] {
+    const gj = geojson as any;
+    if (!gj || typeof gj !== 'object') return [];
+    const out: LatLng[][][] = [];
+    const toPath = (ring: number[][]) => ring.map(([lng, lat]) => ({ lat, lng }));
+    const fromGeometry = (geom: any) => {
+        if (!geom) return;
+        if (geom.type === 'Polygon') {
+            if (geom.coordinates?.length) out.push(geom.coordinates.map(toPath));
+        } else if (geom.type === 'MultiPolygon') {
+            for (const poly of geom.coordinates || []) if (poly?.length) out.push(poly.map(toPath));
+        } else if (geom.type === 'GeometryCollection') {
+            for (const g of geom.geometries || []) fromGeometry(g);
+        }
+    };
+    if (gj.type === 'FeatureCollection') for (const f of gj.features || []) fromGeometry(f?.geometry);
+    else if (gj.type === 'Feature') fromGeometry(gj.geometry);
+    else fromGeometry(gj);
+    return out;
+}
+
 // Ray casting; GeoJSON rings are [lng, lat].
 function isPointInRing(lat: number, lng: number, ring: number[][]): boolean {
     let inside = false;

@@ -3,6 +3,7 @@ import { MapPin, Crosshair, Loader2, AlertTriangle } from 'lucide-react';
 import { MapLayer } from '../services/api';
 import type { RegionOutline } from '../types';
 import { useContextLayerOutlines } from './useContextLayerOutlines';
+import { drawBoundary } from '../maps/boundary';
 import { humanize } from '../utils/humanize';
 import {
     AddressSuggestion,
@@ -23,7 +24,6 @@ import {
     CONTINENTAL_US_CENTER,
     createMap,
     extractFeatures,
-    firstPolygonRings,
     isPointInGeoJson,
     MapProviderConfig,
     hasMapCredential,
@@ -146,32 +146,15 @@ export default function LocationPicker({
         if (!map || !townshipBoundary) return;
 
         try {
-            const rings = firstPolygonRings(townshipBoundary);
-            if (rings.length > 0) {
-                map.addPolygon({
-                    paths: rings,
-                    style: {
-                        fillColor: "#6366f1",
-                        fillOpacity: 0.12,
-                        strokeColor: "#6366f1",
-                        strokeWidth: 3,
-                        strokeOpacity: 1,
-                        clickable: false,
-                    },
-                });
-            } else {
-                map.addGeoJsonLayer({
-                    data: townshipBoundary,
-                    style: {
-                        fillColor: "#6366f1",
-                        fillOpacity: 0.12,
-                        strokeColor: "#6366f1",
-                        strokeWidth: 3,
-                        strokeOpacity: 1,
-                        clickable: false,
-                    },
-                });
-            }
+            // Every shape of the boundary, each with its holes (drawBoundary).
+            drawBoundary(map, townshipBoundary, {
+                fillColor: "#6366f1",
+                fillOpacity: 0.12,
+                strokeColor: "#6366f1",
+                strokeWidth: 3,
+                strokeOpacity: 1,
+                clickable: false,
+            });
         } catch (e) {
             console.warn("Failed to add updated township boundary:", e);
         }
@@ -343,34 +326,14 @@ export default function LocationPicker({
                     try {
                         // Ring 0 is the outer boundary and the rest are holes;
                         // drawing them as one polygon is what renders the holes.
-                        const rings = firstPolygonRings(townshipBoundary);
-
-                        if (rings.length > 0) {
-                            map.addPolygon({
-                                paths: rings,
-                                style: {
-                                    fillColor: '#6366f1',
-                                    fillOpacity: 0.1,
-                                    strokeColor: '#6366f1',
-                                    strokeWidth: 3,
-                                    strokeOpacity: 1,
-                                    clickable: false,
-                                },
-                            });
-                        } else {
-                            // Fallback: hand the GeoJSON to a data layer as-is.
-                            map.addGeoJsonLayer({
-                                data: townshipBoundary,
-                                style: {
-                                    fillColor: '#6366f1',
-                                    fillOpacity: 0.1,
-                                    strokeColor: '#6366f1',
-                                    strokeWidth: 3,
-                                    strokeOpacity: 1,
-                                    clickable: false,
-                                },
-                            });
-                        }
+                        drawBoundary(map, townshipBoundary, {
+                            fillColor: '#6366f1',
+                            fillOpacity: 0.1,
+                            strokeColor: '#6366f1',
+                            strokeWidth: 3,
+                            strokeOpacity: 1,
+                            clickable: false,
+                        });
                     } catch (e) {
                         console.warn('Failed to add township boundary:', e);
                     }

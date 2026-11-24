@@ -174,3 +174,26 @@ describe('isPointInGeoJson', () => {
         expect(isPointInGeoJson(40.5, -73.5, { type: 'Polygon', coordinates: 'nope' })).toBe(false);
     });
 });
+
+
+describe('boundaryPolygons', () => {
+    it('keeps every shape and each one\'s holes', async () => {
+        const { boundaryPolygons } = await import('./geo');
+        const sq = (x: number, y: number, d: number) => [[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]];
+        // A town with an enclave (one hole), a detached piece, and a second town.
+        const fc = {
+            type: 'FeatureCollection',
+            features: [
+                { type: 'Feature', geometry: { type: 'MultiPolygon', coordinates: [[sq(0, 0, 10), sq(4, 4, 2)], [sq(20, 0, 3)]] } },
+                { type: 'Feature', geometry: { type: 'Polygon', coordinates: [sq(4, 4, 2)] } },
+            ],
+        };
+        const shapes = boundaryPolygons(fc);
+        expect(shapes).toHaveLength(3);
+        expect(shapes[0]).toHaveLength(2); // outer ring + the enclave's hole
+        expect(shapes[0][1][0]).toEqual({ lat: 4, lng: 4 });
+        expect(shapes[2]).toHaveLength(1);
+        expect(boundaryPolygons(null)).toEqual([]);
+        expect(boundaryPolygons({ type: 'Point', coordinates: [1, 2] })).toEqual([]);
+    });
+});

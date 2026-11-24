@@ -13,11 +13,11 @@ import {
     locationPinIcon,
     el,
     MapProviderConfig,
-    firstPolygonRings,
     hasMapCredential,
     popupRoot,
     propertyRows,
 } from '../maps';
+import { drawBoundary } from '../maps/boundary';
 
 interface MatchedAsset {
     layer_name: string;
@@ -170,7 +170,6 @@ export default function RequestDetailMap({
         if (!townshipBoundary) return;
 
         try {
-            const rings = firstPolygonRings(townshipBoundary);
             const style = {
                 fillColor: '#6366f1',
                 fillOpacity: 0.12,
@@ -179,9 +178,8 @@ export default function RequestDetailMap({
                 strokeOpacity: 1,
                 clickable: false,
             };
-            boundaryRef.current = rings.length > 0
-                ? map.addPolygon({ paths: rings, style })
-                : map.addGeoJsonLayer({ data: townshipBoundary, style });
+            // Every shape of the boundary, each with its holes.
+            boundaryRef.current = drawBoundary(map, townshipBoundary, style);
         } catch (e) {
             console.warn('Failed to add township boundary:', e);
         }
