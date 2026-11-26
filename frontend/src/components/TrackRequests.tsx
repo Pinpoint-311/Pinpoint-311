@@ -938,21 +938,21 @@ export default function TrackRequests({ initialRequestId, selectedRequestId, onR
                 <Card
                     onClick={() => handleSelectRequest(request)}
                     aria-label={accessibleName}
-                    className={`p-5 hover:ring-2 transition-all group-hover:bg-white/[0.03] ${
+                    className={`p-4 sm:p-5 hover:ring-2 transition-all group-hover:bg-white/[0.03] ${
                     isMine
                         ? 'hover:ring-purple-500/50 border-purple-500/20'
                         : 'hover:ring-primary-500/50'
                 }`}>
-                    <div className="flex gap-5">
+                    <div className="flex gap-3 sm:gap-5">
                         {(request.photo_count || 0) > 0 && (
-                            <div className="w-20 h-20 flex-shrink-0 rounded-xl overflow-hidden bg-primary-500/20 flex flex-col items-center justify-center">
-                                <Image className="w-8 h-8 text-primary-400" />
-                                <span className="text-primary-300 text-xs mt-1">{request.photo_count} {request.photo_count !== 1 ? "photos" : "photo"}</span>
+                            <div className="w-14 h-14 sm:w-20 sm:h-20 flex-shrink-0 rounded-xl overflow-hidden bg-primary-500/20 flex flex-col items-center justify-center">
+                                <Image className="w-6 h-6 sm:w-8 sm:h-8 text-primary-400" />
+                                <span className="hidden sm:inline text-primary-300 text-xs mt-1">{request.photo_count} {request.photo_count !== 1 ? "photos" : "photo"}</span>
                             </div>
                         )}
                         <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-3 sm:gap-4 mb-3">
-                                <div className="min-w-0 flex-1">
+                            <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-4 mb-3">
+                                <div className="min-w-0 w-full sm:w-auto sm:flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <h3 className="min-w-0 break-words font-semibold text-white text-lg sm:text-xl group-hover:text-primary-300 transition-colors">
                                             <TranslatedContent
