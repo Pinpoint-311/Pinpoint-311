@@ -45,7 +45,7 @@ The town runs Pinpoint 311 on its own server and owns the PostgreSQL + PostGIS d
   </tr>
   <tr>
     <td valign="top"><strong>Photo privacy &amp; fail-closed screening</strong><br>Faces and license plates are blurred, and EXIF and GPS data stripped, before a photo is stored. Plates are found by a YOLOv9 ONNX model on your server; faces use Google Vision, AWS Rekognition, or Azure AI with an on-server YuNet fallback.</td>
-    <td valign="top"><strong>Content moderation &amp; AI provenance</strong><br>Explicit text and images are refused; milder language is flagged for staff. Any photo that cannot be checked is withheld for staff review. Content Credentials / IPTC AI labels surface <em>"Possibly AI-generated/altered"</em> to staff.</td>
+    <td valign="top"><strong>Content moderation &amp; AI photo flagging</strong><br>Explicit text and images are refused; milder language is flagged for staff. Any photo that cannot be checked is withheld for staff review. Submitted AI-generated or AI-altered photos (carrying Content Credentials or IPTC metadata) are flagged for staff.</td>
     <td valign="top"><strong>Pluggable AI, never in charge</strong><br>Runs on Google Vertex AI, Azure OpenAI, or AWS Bedrock. Suggests a 1–10 priority, a plain-language summary, and safety flags, and records which provider and model wrote them. It never routes, assigns, or closes a report.</td>
   </tr>
   <tr>
@@ -59,14 +59,14 @@ The town runs Pinpoint 311 on its own server and owns the PostgreSQL + PostGIS d
     <td valign="top"><strong>100+ languages with budget controls</strong><br>Interface, categories, and resident text translated via your configured provider under a daily and monthly translation budget. Over budget, residents see the original text rather than an error.</td>
   </tr>
   <tr>
-    <td valign="top"><strong>Two-way town-system connectors</strong><br>Accela, Esri ArcGIS, Tyler, any Open311 endpoint (including SeeClickFix), or generic REST, with field mapping, 15-minute pulls, inbound webhooks, and a 10-minute retry backlog.</td>
     <td valign="top"><strong>Open311 GeoReport v2 API</strong><br>Full JSON and XML support under <code>/api/open311/v2</code>, with hashed, revocable submission keys issued by the town and optional partner sharing.</td>
     <td valign="top"><strong>Enterprise sign-in, KMS &amp; secret stores</strong><br>Auth0, Microsoft Entra ID, Okta, or generic OIDC. Secrets in the encrypted DB, Google Secret Manager, AWS Secrets Manager, or Azure Key Vault. Resident PII encrypted with AES-256-GCM under Cloud KMS or a local key.</td>
+    <td valign="top"><strong>Signed upgrades, backups &amp; health</strong><br>Signed container images pinned by digest in <code>release.lock</code>, two-admin approval, verified scratch-restored backups before upgrade, daily GPG-encrypted S3 backups, and 15-minute health scans.</td>
   </tr>
   <tr>
-    <td valign="top"><strong>Signed upgrades, backups &amp; health</strong><br>Signed container images pinned by digest in <code>release.lock</code>, two-admin approval, verified scratch-restored backups before upgrade, daily GPG-encrypted S3 backups, and 15-minute health scans.</td>
     <td valign="top"><strong>Research Lab (optional module)</strong><br>Aggregate analytics, spatial-bias checks, CDC SVI &amp; Census context, six toggleable research packs, Data Assistant chat, and grid-snapped CSV/GeoJSON exports with zero PII or free text.</td>
     <td valign="top"><strong>Records, retention &amp; hash-chained audits</strong><br>Clerk-configured retention in days (anonymize or delete at expiry), legal holds, recoverable deletions, and two nightly-anchored hash-chained audit logs verifiable in the console.</td>
+    <td valign="top"><strong>Accessibility &amp; mobile</strong><br>Built toward WCAG 2.1 Level AA with skip links, keyboard navigation, axe-core CI checks, a phone-width layout, and an editable Accessibility Statement.</td>
   </tr>
 </table>
 
@@ -114,7 +114,7 @@ Each person sees the part of Pinpoint 311 built for their role. All screenshots 
 - **Focused queue scoping**: Open the queue on **Assigned to Me**, **My Departments** (each department listed separately when you belong to more than one), or—for admins—**All Departments**, with **List**, **Map**, and **Detail** views, search, filters (status, priority, department, category), and sort. Every report always belongs to a department.
 - **Work a report end-to-end**: Update status (`open`, `in progress`, or closed as `resolved`, `no action needed`, or `referred` to a third party), assign to a staff member, attach a completion photo, send a **public reply** (emailed to the resident), or write an **internal note**.
 - **`@`-tag colleagues or departments**: Typing `@` in an internal note tags a person or a department. They are notified regardless of their general email settings and granted access to open the report even if it belongs to another department (the author is shown who will gain access before sending).
-- **Manual intake for phone, email & walk-in reports**: Click **Log a request** to record reports received by phone, email, or in person. It runs through the same location rules, road checks, routing, notifications, triage, and town-system connector pushes as a resident submission, and intake notes become the report's first internal comment.
+- **Manual intake for phone, email & walk-in reports**: Click **Log a request** to record reports received by phone, email, or in person. It runs through the same location rules, road checks, routing, notifications, and triage as a resident submission, and intake notes become the report's first internal comment.
 - **Non-AI & AI Triage Panel**:
   - *Computed deterministically without AI*: Nearby similar reports, proximity to schools, hospitals, fire stations, and other critical sites (queried locally against a weekly-refreshed OpenStreetMap extract and town layers), live weather from Open-Meteo, asset report history, and the containing parcel or zone snapshot.
   - *When pluggable AI is enabled (Google Vertex AI, Azure OpenAI, or AWS Bedrock)*: Adds a suggested `1–10` priority, a plain-language summary, and safety flags, and records the exact provider and model on the report. AI never routes, assigns, or closes a report.
@@ -141,7 +141,7 @@ Each person sees the part of Pinpoint 311 built for their role. All screenshots 
   - Upload GeoJSON **point layers** (hydrants, streetlights, storm drains) that residents and staff can pick on the map.
   - Upload **polygon layers** (parcels, zoning districts, wards) up to **100 MB and 200,000 features** in 8 MB chunked uploads, validated and indexed in PostGIS, with privacy allowlists determining which fields staff see (owner names/addresses are used for matching only and never copied onto tickets).
   - **Import layers directly from an ArcGIS link** (FeatureServer layer, ArcGIS Online item, or Hub page) with optional daily or weekly sync and health guardrails.
-- **Pluggable Setup & Integration wizard**: Configure your choice of secret store, staff OIDC sign-in provider, AI provider, translation provider and budget, email and SMS providers, PII encryption key wrapper, photo redaction detectors, map provider, backups, Sentry crash reporting, Open311 API keys, and two-way town-system connectors—with live readiness checks and email alerts if a connector or provider fails.
+- **Pluggable Setup & Integration wizard**: Configure your choice of secret store, staff OIDC sign-in provider, AI provider, translation provider and budget, email and SMS providers, PII encryption key wrapper, photo redaction detectors, map provider, backups, Sentry crash reporting, and Open311 API keys—with live readiness checks and email alerts if a provider fails.
 
 ---
 
@@ -197,7 +197,6 @@ Each person sees the part of Pinpoint 311 built for their role. All screenshots 
 *Standard interfaces, readable code.*
 
 - **Open311 GeoReport v2 API (`/api/open311/v2`)**: Full JSON and XML support. Public reads (`services`, service definitions, `requests`) require no key; submissions (`POST requests.json`) use town-issued, hashed, revocable keys with per-key rate limits (or optional anonymous intake). When **partner sharing** is enabled, designated partner keys can read the shared public list ([`docs/API.md`](docs/API.md)).
-- **Two-way town-system connectors**: Built-in connectors for **Accela**, **Esri ArcGIS** (including writing reports and photo attachments to a hosted FeatureServer layer), **Tyler**, **Open311** (including SeeClickFix endpoints), and **generic REST**, complete with custom field mapping, 15-minute status/comment/work-order pulls, inbound webhooks, asset sync, health probes, and a 10-minute retry backlog ([`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)).
 - **Modern, tested stack**: FastAPI (Python), React + TypeScript, and PostgreSQL + PostGIS, backed by automated `pytest`, `Vitest`, and `axe-core` accessibility test suites in CI ([`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)).
 
 ### 8. Anyone Evaluating
@@ -215,7 +214,7 @@ Below is the complete master inventory of features in Pinpoint 311, organized by
 
 ### 1. Resident Reporting & Public Portal
 - **No-account report intake**: Category selection, map pin drop or address search, selectable municipal point assets, description, custom category questions, and up to three photos (click or drag-and-drop).
-- **Per-category location rules**: *Required*, *Optional*, or *Not collected* (hides the map and strips any coordinates sent), enforced identically across the web portal, Open311 API, manual staff intake, and inbound connectors.
+- **Per-category location rules**: *Required*, *Optional*, or *Not collected* (hides the map and strips any coordinates sent), enforced identically across the web portal, Open311 API, and manual staff intake.
 - **Custom category questions**: Configurable per category and automatically published as Open311 GeoReport v2 service-definition attributes.
 - **Road-based & third-party jurisdiction routing**: Automatically identifies whether a road at the dropped pin is maintained by the town, county, or state DOT (using monthly-refreshed state/Census road data) and displays the responsible agency's contact details instead of a form when outside municipal jurisdiction.
 - **Private tracking links & status notifications**: Passwordless tracking URL for each report showing photos, staff replies, and status history, with optional email and SMS notifications.
@@ -231,17 +230,17 @@ Below is the complete master inventory of features in Pinpoint 311, organized by
 - **On-server YOLOv9 license-plate detection**: Runs locally inside the backend via ONNX (with text-heuristic fallback).
 - **Pluggable cloud & on-server face detection**: Uses **Google Cloud Vision**, **AWS Rekognition**, or **Azure AI**, with automatic fallback to an on-server **YuNet ONNX** face model (or OpenCV Haar cascades), plus an optional experimental GPU sidecar ([`redactor/`](redactor/README.md)) running Meta's **EgoBlur**.
 - **Held-photo review queue**: Any photo that cannot be verified or blurred is automatically withheld for staff review and never published unreviewed.
-- **Content Credentials & IPTC AI markers (staff-only)**: Reads Content Credentials manifests and IPTC `digitalSourceType` metadata before EXIF stripping so staff see *"Possibly AI-generated"* or *"Possibly AI-altered"* (and the creating tool's name) without blocking resident submissions.
+- **Submitted AI-generated / AI-altered photos flagged for staff**: Reads Content Credentials manifests and IPTC `digitalSourceType` metadata before EXIF stripping so submitted AI-generated or AI-altered photos are flagged for staff (*"Possibly AI-generated"* or *"Possibly AI-altered"*, with the creating tool's name) without blocking resident submissions.
 
 ### 3. Staff Dashboard, Triage & Work Orders
 - **Scoped staff queues**: **Assigned to Me**, **My Departments** (each department listed separately for multi-department staff), and **All Departments** (for admins) across **List**, **Map**, and **Detail** views with search, filter, and sort.
 - **Guaranteed department ownership**: Every town-handled category has an assigned default department, and reports always belong to a department.
-- **Status lifecycle & completion photos**: `Open`, `In Progress`, and closed as `Resolved` (with optional completion photo), `No Action Needed`, or `Referred` to a third party—automatically notifying the resident and syncing to connected town systems.
+- **Status lifecycle & completion photos**: `Open`, `In Progress`, and closed as `Resolved` (with optional completion photo), `No Action Needed`, or `Referred` to a third party—automatically notifying the resident.
 - **Public replies vs. internal notes with `@`-tags**: Public replies email the resident; internal notes notify the department and assignee. `@`-tagging a colleague or department in an internal note notifies them and grants access to view the report across departments (with a pre-send access disclosure).
 - **1–10 priority scoring**: Supports manual staff priority (`1–10`) and optional AI priority suggestions (which apply until a staff member sets one), with every change logged in the audit trail.
 - **Deterministic spatial & environmental triage panel**: Displays nearby similar reports, proximity to critical sites (schools, hospitals, fire stations from a local weekly-refreshed OpenStreetMap extract + town map layers), live weather (Open-Meteo), linked asset history, and the containing parcel/zone snapshot.
 - **Pluggable AI triage**: Runs on **Google Vertex AI**, **Azure OpenAI**, or **AWS Bedrock** to generate a suggested priority, plain-language summary, and safety flags while recording the exact provider and model on the report. AI never routes, assigns, or closes a report.
-- **Manual staff intake**: Log phone, email, and walk-in reports through the exact same validation, routing, triage, and connector pipeline as online submissions.
+- **Manual staff intake**: Log phone, email, and walk-in reports through the exact same validation, routing, and triage pipeline as online submissions.
 - **Printable work orders**: Includes a map, QR code, parcel/location context, conversation grouped by kind, **History at this location** (prior nearby reports with date, ID, description, and distance—no AI text), and the analyzing model name.
 - **Audited Resident History lookups (optional module)**: Search a resident's other reports by full email or full name using keyed cryptographic fingerprints (never decrypting stored PII to search; every lookup requires an audit write before returning results).
 - **Analytics Advisor chat**: Staff chat assistant running on the town's AI provider over aggregated operational data only.
@@ -264,11 +263,10 @@ Below is the complete master inventory of features in Pinpoint 311, organized by
 - **Clerk-controlled retention, legal holds & recoverable deletions**: Configurable retention window in days (anonymize or delete on expiry), per-report legal holds, and soft-deletion recovery.
 - **Dual nightly-anchored hash-chained audit logs**: Separate tamper-evident hash chains for report mutations and administrative/auth events, with an in-console integrity verifier.
 - **Cosign-signed releases, two-admin approval & host updater**: Digest-pinned releases in `release.lock`, two-person upgrade/rollback approval, pre-upgrade backup verification against a scratch database, and automatic rollback on health-check failure via `pinpoint-updater`.
-- **Daily GPG-encrypted S3 backups & 15-minute health probes**: Automated off-site encrypted database backups, proactive 15-minute provider/connector health scans with admin email alerts, uptime sampling, and an in-app client-error panel (plus optional Sentry integration).
+- **Daily GPG-encrypted S3 backups & 15-minute health probes**: Automated off-site encrypted database backups, proactive 15-minute provider health scans with admin email alerts, uptime sampling, and an in-app client-error panel (plus optional Sentry integration).
 
-### 6. Open311, Town-System Connectors & Research Lab
+### 6. Open311, Research Lab & Accessibility
 - **Open311 GeoReport v2 (`JSON` & `XML`)**: Spec-tested public reads, hashed revocable API keys for submissions, per-key rate limits, and optional partner sharing for regional/county aggregators.
-- **Two-way municipal connectors**: **Accela**, **Esri ArcGIS** (including FeatureServer photo attachment writes), **Tyler**, **Open311** (including SeeClickFix), and **generic REST** with outbound pushes, 15-minute pulls, inbound webhooks, and 10-minute retry queues.
 - **Research Lab (`/research`)**: Role-gated (`researcher`) analytics workspace with six individually toggleable research packs, spatial-bias heatmaps with CDC SVI and Census income overlays, Data Assistant chat, and audited, grid-snapped CSV/GeoJSON exports stripped of free text and contact details.
 - **Built toward WCAG 2.1 Level AA**: Skip link, full keyboard navigation, ARIA live announcements, high-contrast support, editable public Accessibility Statement, and automated `axe-core` + keyboard CI workflows.
 
@@ -321,7 +319,7 @@ flowchart LR
     updater -->|"loopback port, token"| api
     updater -->|"pull by digest, recreate"| stack
     api -.-> idp["Identity: Auth0, Entra ID, Okta, OIDC"] & kms["Secret store and KMS"] & vision["Cloud face detection"] & maps["Maps and geocoding"] & tr["Translation"]
-    worker -.-> ai["AI: Vertex, Azure OpenAI, Bedrock"] & msg["Email and SMS"] & towns["Town systems"] & tr
+    worker -.-> ai["AI: Vertex, Azure OpenAI, Bedrock"] & msg["Email and SMS"] & tr
 ```
 
 </details>
@@ -346,14 +344,12 @@ flowchart TD
     road -->|"yes"| redirect["Redirected to the responsible agency"]
     road --> route["Route to a department"]
     route --> save["Saved with a parcel and zone snapshot"]
-    save --> audit["Mild language flagged,<br/>entry in the hash-chained audit log"]
+    save --> audit["Mild language & AI photo metadata flagged,<br/>entry in the hash-chained audit log"]
     audit --> triage["AI triage, if enabled"]
-    triage -->|"when triage finishes"| push["Push to connected town systems"]
-    audit -.->|"90 s safety net"| push
     audit --> confirm["Confirmation email or SMS,<br/>translated within the budget"]
     audit --> staff["Department notified,<br/>staff assign and set in progress"]
     staff --> closed["Closed: resolved, no action, or referred"]
-    closed --> notify["Status email or SMS to the resident,<br/>mirrored to town systems"]
+    closed --> notify["Status email or SMS to the resident"]
     save --> listed{"Unlisted, hidden category or archived?"}
     listed -->|"no"| public["Public map and Open311 GET"]
     listed -->|"yes"| private["Tracking link and staff only"]
@@ -380,32 +376,6 @@ flowchart TD
     blur -->|"blur failed"| held
     blur --> stored["Stored, no unblurred original kept"]
     held --> review["Staff release or discard, audited"]
-```
-
-</details>
-
-**Town-system sync.** Pushes and pulls run in the worker; a failed sync goes to a backlog and is retried ([details](docs/INTEGRATIONS.md)).
-
-<details>
-<summary><strong>Town-system sync diagram</strong></summary>
-
-```mermaid
-flowchart LR
-    subgraph pp["Pinpoint 311"]
-        create["New report"]
-        status["Status change"]
-        comment["Public comment"]
-        prio["Priority change"]
-        backlog[("Failed syncs backlog")]
-    end
-    town["Town system<br/>Accela, ArcGIS, Tyler, Open311, REST"]
-    create -->|"push after triage"| town
-    status & comment -->|"push"| town
-    prio -->|"push, where supported"| town
-    town -->|"pull every 15 min: status,<br/>comments, work-order fields"| pp
-    town -->|"inbound webhook"| pp
-    create & status & comment & prio -.->|"on failure"| backlog
-    backlog -.->|"retry every 10 min"| town
 ```
 
 </details>
@@ -477,9 +447,8 @@ Caddy is the only public listener, and every other port is bound to `127.0.0.1`.
 
 ---
 
-## Integrations, Development & Accessibility
+## API, Development & Accessibility
 
-- **Town systems**: Accela, Esri ArcGIS, Tyler, generic Open311, and generic REST ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 - **API**: Open311 GeoReport v2 plus the staff API ([docs/API.md](docs/API.md)).
 - **Development**: `docker-compose.dev.yml` runs from source with reload; pytest, Vitest, and axe suites ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 - **Regional front door and hosting** (optional): a county, state, or regional agency can run a location-first regional front door, a regional host console, and multi-town hosting with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting), while each town keeps its own instance, database, keys, and secrets. See [docs/VISION.md](docs/VISION.md).
