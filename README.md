@@ -70,7 +70,7 @@ README describes release **1.9.0-rc26**.
   <tr>
     <td valign="top"><strong>Backups and health</strong><br>Daily encrypted backups to S3-compatible storage, a 15-minute health scan, and email alerts to admins.</td>
     <td valign="top"><strong>Research Lab</strong><br>An optional module with aggregate analytics and CSV and GeoJSON exports that leave out free text and contact details.</td>
-    <td valign="top"><strong>One front door for a county</strong><br>An optional <a href="hub/README.md">hub</a>: residents give a place and a problem, and the report is filed with the town that covers it.</td>
+    <td valign="top"><strong>Open standards</strong><br>An Open311 GeoReport v2 API with keys the town issues, and connectors for Accela, Esri ArcGIS and Tyler.</td>
   </tr>
 </table>
 
@@ -174,16 +174,6 @@ Each person sees the part of Pinpoint that fits their job.
 - CSV and GeoJSON exports with a data dictionary and code snippets. Free text and contact details are left out, coordinates are snapped to a grid, and every access is logged.
 - Research packs (Social Equity, Environmental Context, Bureaucratic Friction, AI/ML, Sentiment and Trust, Moderation) that an admin turns on one at a time. A pack that is off is not computed.
 - A Data Assistant chat on the town's AI provider.
-
-### Counties and regions
-
-*One place for residents to start. Each town keeps its own system.*
-
-- The [hub](hub/README.md) is an optional front door for a county or region. A resident gives a pin or address, sees which town covers the spot, picks a problem, and the report is filed in that town's own Pinpoint through its Open311 API. Residents never pick the agency.
-- Each town keeps its own instance, database, categories and staff. The hub stores only a request-number index and no report contents or personal data.
-- A merged public tracker shows the reports of every town that has turned on partner sharing.
-- Routing follows the pin and the category: the town's own rules first, then road data. A road another agency owns shows that agency's contacts. A town that does not take part shows its contacts.
-- Places, towns, roads and contacts come from a config file. The hub has no staff side.
 
 ### Developers and integrators
 
@@ -334,17 +324,6 @@ Each person sees the part of Pinpoint that fits their job.
 - Exports omit free text and contact details, snap coordinates to a grid, and log every access.
 - Six packs an admin switches on one by one. A pack that is off is not computed.
 - Census-tract context from the CDC Social Vulnerability Index and Census income data.
-
-</details>
-
-<details>
-<summary><strong>County front door ([hub](hub/README.md))</strong></summary>
-
-- The normal resident portal in a location-first mode: place, covering town, problem, form, confirmation.
-- Files each report in the covering town's own Pinpoint through its Open311 API. Residents never pick the agency.
-- Merged public tracker from every town with partner sharing on. Details, comments and history are relayed to the town that owns the request.
-- Routes by the pin and category: the town's own rules first, then road data, with agency contacts for roads other agencies own and for towns that do not take part.
-- Stores only a request-number index. No staff side.
 
 </details>
 
@@ -567,7 +546,6 @@ track the newest images instead, use `docker compose pull` with
 ## Integrations, development and accessibility
 
 - **Town systems**: Accela, Esri ArcGIS, Tyler, generic Open311 and generic REST ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
-- **County front door**: an optional [hub](hub/README.md) that files reports in each town's own instance.
 - **API**: Open311 GeoReport v2 plus the staff API ([docs/API.md](docs/API.md)).
 - **Development**: `docker-compose.dev.yml` runs from source with reload; pytest, Vitest and axe suites ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
 - **Centralized hosting** (optional): a state, county or agency can run one instance per town with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting). Each town keeps its own database, key and secrets; this repository only carries the hooks, behind `MANAGED_MODE` (off by default). See [docs/VISION.md](docs/VISION.md).

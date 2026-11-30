@@ -5,7 +5,7 @@ import { render as rtlRender, screen, cleanup, waitFor, within } from '@testing-
 import userEvent from '@testing-library/user-event';
 
 /**
- * Location-first mode: the portal a regional front door (hub/) serves, where
+ * Location-first mode: the portal a regional front door serves, where
  * the resident picks the spot before the problem. Off everywhere else -- the
  * last block checks a town's portal does none of this.
  */
