@@ -116,5 +116,6 @@ chat runs on the same AI provider as triage.
 
 ## Regional front door
 
-A shared front door for a region is part of the separate regional offering, not
-this repository. A town's portal works the same with or without one.
+A shared front door and regional host console are part of the separate regional
+offering in [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting),
+not this repository. A town's portal works the same with or without one.

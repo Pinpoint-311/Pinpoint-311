@@ -31,8 +31,7 @@ from one dashboard, and administrators configure everything in the browser. The
 town runs it on its own server and owns the database. MIT-licensed, no per-seat
 fees, and it keeps working when any optional cloud service is off.
 
-Pinpoint 311 is software only. The town, or its IT, runs the servers. This
-README describes release **1.9.0-rc26**.
+Pinpoint 311 is software only. The town, or its IT, runs the servers.
 
 ## At a glance
 
@@ -113,8 +112,8 @@ Each person sees the part of Pinpoint that fits their job.
 
 *Say what is wrong and where, then get on with your day.*
 
-- Report without an account. Choose a category, drop a pin or type an address, describe the problem, and add up to three photos.
-- Follow the report through a private tracking link, with email or text updates if you leave contact details.
+- Report without an account. Choose a category, drop a pin or type an address, describe the problem, and add up to three photos (or drag them onto the form on a computer).
+- Follow the report through a private tracking link, with email or text updates if you leave contact details. Opening the link shows the report, its photos, staff replies and its history.
 - If the problem belongs to another agency, such as a state road, you are shown who to contact instead of a form.
 - Use it in more than 100 languages with translation turned on, on a phone, or with a screen reader.
 - Browse what others have reported on the public map and list. Personal details are removed.
@@ -124,21 +123,22 @@ Each person sees the part of Pinpoint that fits their job.
 
 *Your work first, your departments next.*
 
-- Open the queue on **Assigned to Me**, **My Departments**, or, for admins, **All Departments**, as a list, a map, or a detail view, with search, filters and sort.
+- Open the queue on **Assigned to Me**, **My Departments** (each department listed when you belong to more than one), or, for admins, **All Departments**, as a list, a map, or a detail view, with search, filters and sort. On a phone the list header collapses to one row.
 - Work a report: status, assignment, a public reply to the resident, or an internal note.
-- **@-tag** a colleague or a department in an internal note. They are notified and can open the report even if it belongs to another department.
-- Log a phone, email or walk-in report with **Log a request**. It goes through the same routing and notifications as a resident report.
+- **@-tag** a colleague or a department in an internal note. They are notified and can open the report even if it belongs to another department; you are told so before you send.
+- Log a phone, email or walk-in report with **Log a request**. It goes through the same routing and notifications as a resident report, and notes typed there become the report's first internal comment.
 - Read the triage panel: nearby similar reports, schools, hospitals and other critical sites, weather, asset history, the parcel or zone, and, when AI is on, a suggested priority and which model wrote it.
-- Print a work order with the map, a QR code, the conversation, and **History at this location**.
-- Review photos held back by screening, and see a "Possibly AI-generated" or "Possibly AI-altered" note when a photo carries an AI label.
-- Choose which emails and texts you get, and receive a weekly digest of open requests.
+- Print a work order with the map, a QR code, the conversation, and **History at this location** (earlier reports at the spot, with dates and distances).
+- Review photos held back by screening, and see a "Possibly AI-generated" or "Possibly AI-altered" note with the tool's name when a photo carries an AI label.
+- Staff notification emails lead with what happened ("You were tagged", "Status: In progress", "Assigned to you"). Choose which emails and texts you get, and receive a weekly digest of open requests.
 
 ### Department heads and administrators
 
 *Set it up once, in the browser, and change it when the town changes.*
 
 - Branding, legal pages, users, roles and departments in the Admin Console.
-- Categories with routing (handled by a department, sent to an outside agency, or routed by who maintains the road at the pin), custom questions, icons, a location rule (required, optional or not collected), and public visibility.
+- Categories with routing (handled by a department, sent to an outside agency, or routed by who maintains the road at the pin), custom questions, icons, a location rule (required, optional or not collected), and public visibility. A category the town handles always has an assigned department, so no report lands in nobody's list.
+- Notification rules that send each email to the people it is for: a public reply to the resident only, an internal note to the department and the assignee.
 - An optional response-time target (SLA hours) per category, with SLA performance and backlog age on the dashboard.
 - Redirect statistics: who residents were sent to, for which roads, and whether they followed through.
 - Setup and Integration: secret store, staff sign-in, AI, translation, email, text messaging, maps, backups, crash reporting, Open311 keys and town-system connections.
@@ -149,8 +149,9 @@ Each person sees the part of Pinpoint that fits their job.
 *Records you can stand behind.*
 
 - Retention in days, set by the clerk, with anonymize-or-delete at expiry. If none is set, nothing is purged.
-- Legal holds on individual reports, and recoverable deletions.
+- Legal holds on individual reports, and recoverable deletions with a recorded reason.
 - Two hash-chained audit logs (one per report, one for sign-ins and admin actions) with an integrity check in the console.
+- Work orders and exports state recorded facts: dates, what was reported, status, distance. AI text stays on the staff screen, labeled as AI.
 - Editable Privacy Policy, Terms of Service and Accessibility Statement.
 - Public archival: reports can age off the public map and list while staying on file.
 - Research exports that leave out free text and contact details.
@@ -160,7 +161,7 @@ Each person sees the part of Pinpoint that fits their job.
 *A small stack you control, upgraded only when you say so.*
 
 - A Docker Compose stack with one public listener (Caddy). Every other port is bound to loopback.
-- Staff sign-in through your identity provider: Auth0, Microsoft Entra ID, Okta or generic OIDC. Signing out revokes every session the account holds.
+- Staff sign-in through your identity provider: Auth0, Microsoft Entra ID, Okta or generic OIDC. Microsoft sign-in offers the account picker, and signing out revokes every session the account holds.
 - Resident PII is encrypted under Google Cloud KMS, AWS KMS, Azure Key Vault or a local key. Credentials live in the secret store you choose.
 - Signed images pinned by digest, upgraded by a host updater outside the stack, with a second admin's approval and a verified backup first.
 - Daily encrypted backups to S3-compatible storage. Each upgrade first takes a backup and restores it to a scratch database to check it. Crash reporting through Sentry if you turn it on.
@@ -548,7 +549,7 @@ track the newest images instead, use `docker compose pull` with
 - **Town systems**: Accela, Esri ArcGIS, Tyler, generic Open311 and generic REST ([docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)).
 - **API**: Open311 GeoReport v2 plus the staff API ([docs/API.md](docs/API.md)).
 - **Development**: `docker-compose.dev.yml` runs from source with reload; pytest, Vitest and axe suites ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)).
-- **Centralized hosting** (optional): a state, county or agency can run one instance per town with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting). Each town keeps its own database, key and secrets; this repository only carries the hooks, behind `MANAGED_MODE` (off by default). See [docs/VISION.md](docs/VISION.md).
+- **Regional front door and hosting** (optional): a county, state or regional agency can run a location-first regional front door, a regional host console and multi-town hosting with [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting), while each town keeps its own instance, database, keys and secrets. See [docs/VISION.md](docs/VISION.md).
 - **Accessibility**: built toward WCAG 2.1 Level AA, with keyboard-navigation tests and an axe-core audit in CI. This is a design target, not an independent audit ([COMPLIANCE.md](COMPLIANCE.md#4-accessibility)).
 
 ## Reporting security vulnerabilities

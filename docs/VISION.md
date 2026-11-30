@@ -88,8 +88,7 @@ data. The app keeps running stand-alone; a set of flag-gated hooks
 ## Where things stand
 
 Both ways of running it work today. A town can run Pinpoint on its own
-server, or a state or county can host many towns with the separate
-[centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting)
-control plane, which drives the app through the `MANAGED_MODE` hooks (off by
-default). A shared front door for a region, where residents start in one place
-and each town keeps its own instance, is part of the separate regional offering.
+server from this repository, or a county, state or regional agency can run a
+location-first regional front door, a regional host console and multi-town
+hosting from [Pinpoint-311/centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting),
+where residents start in one place and each town keeps its own instance.
