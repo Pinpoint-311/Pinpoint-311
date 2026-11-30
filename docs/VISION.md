@@ -91,6 +91,5 @@ Both ways of running it work today. A town can run Pinpoint on its own
 server, or a state or county can host many towns with the separate
 [centralizedhosting](https://github.com/Pinpoint-311/centralizedhosting)
 control plane, which drives the app through the `MANAGED_MODE` hooks (off by
-default). A regional front door ([hub/](../hub/README.md)) can also give a
-county one place for residents to start, while each town keeps its own
-instance.
+default). A shared front door for a region, where residents start in one place
+and each town keeps its own instance, is part of the separate regional offering.

@@ -116,11 +116,5 @@ chat runs on the same AI provider as triage.
 
 ## Regional front door
 
-An optional separate service in [`hub/`](../hub/README.md): one public site for
-a county or region. It serves the normal portal in a location-first mode. The
-resident drops a pin, sees which participating town it falls in, and files with
-that town's own categories; the report goes into that town's own Pinpoint over
-its Open311 API. The front door stores no report contents, and its tracker
-merges the public reports of towns that turned partner sharing on. It has no
-staff side.
-
+A shared front door for a region is part of the separate regional offering, not
+this repository. A town's portal works the same with or without one.
